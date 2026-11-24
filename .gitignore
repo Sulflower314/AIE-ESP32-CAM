@@ -1,0 +1,26 @@
+# ESP-IDF build output and generated config
+**/build/
+**/sdkconfig
+**/sdkconfig.old
+**/managed_components/
+
+# Local WiFi credentials - never commit
+**/wifi_config.h
+
+# Prebuilt app firmware embeds local WiFi credentials - keep it local only
+**/firmware/camera_stream.bin
+
+# Local working data (WorkBuddy memory, serial captures, scratch files)
+.workbuddy/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -21,6 +22,7 @@
 
 #include "nvs.h"
 #include "oled.h"
+#include "face_db.h"
 
 /* ============================================================
  * WiFi configuration - STATION mode (connect to phone hotspot).
@@ -75,6 +77,11 @@ static volatile TickType_t last_person_tick = 0;
 /* OLED lines (refreshed together so the door status is never lost). */
 static char oled_net[24] = "AP MODE";
 static char oled_door[24] = "DOOR CLOSED";
+static char oled_identity[24] = "IDLE";   /* level-3 identification result */
+
+/* Level-3: last identified person drives access. DENIED / UNKNOWN must
+ * never open the door, even though a face was detected. */
+static volatile face_result_t access_result = FACE_UNKNOWN;
 
 /* AI Thinker ESP32-CAM pinout, copied from the verified camera_oled project.
  * The sensor here is GC2145, which has no hardware JPEG encoder, so we
@@ -120,6 +127,9 @@ static void oled_refresh(void)
     /* Line 2 (page 3-4): 门开 / 门关. */
     oled_show_cn(3, 48, door_open ? "\xe9\x97\xa8\xe5\xbc\x80"        /* 门开 */
                                   : "\xe9\x97\xa8\xe5\x85\xb3");      /* 门关 */
+
+    /* Page 5: level-3 identity result (ASCII, e.g. "U0 ALLOW"). */
+    oled_set_line(5, oled_identity);
 
     /* Bottom line (page 6): network status in ASCII. */
     oled_set_line(6, oled_net);
@@ -192,7 +202,9 @@ static void presence_task(void *arg)
             (now - last_person_tick) >= pdMS_TO_TICKS(PERSON_TIMEOUT_MS)) {
             person_present = false;
             last_person_tick = 0;
-            ESP_LOGI(TAG, "Person left -> showing 无人, closing door");
+            access_result = FACE_UNKNOWN;
+            snprintf(oled_identity, sizeof(oled_identity), "IDLE");
+            ESP_LOGI(TAG, "Person left -> 无人, closing door, re-judging next time");
             oled_refresh();
             if (door_open) {
                 set_door(false);
@@ -345,8 +357,63 @@ static esp_err_t nobody_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "OK");
 }
 
+/* Send a one-byte reply back to the PC that sent the request. */
+static void udp_reply(int sock, struct sockaddr_in *remote, socklen_t remote_len,
+                      char code)
+{
+    sendto(sock, &code, 1, 0, (struct sockaddr *)remote, remote_len);
+}
+
+/* Level-3 identify: compare the received 128-dim feature against NVS.
+ * Reply A=authorized, D=registered-but-denied, U=unknown. Only
+ * authorized opens the door; a face being present is not enough. */
+static void handle_identify(int sock, struct sockaddr_in *remote, socklen_t remote_len,
+                            const uint8_t *payload, int len)
+{
+    if (len != 1 + FACE_FEAT_BYTES) {
+        ESP_LOGW(TAG, "bad identify packet len=%d", len);
+        udp_reply(sock, remote, remote_len, 'U');
+        return;
+    }
+
+    const float *feat = (const float *)payload;   /* little-endian float32 */
+    char name[32] = {0};
+    face_result_t result = face_db_match(feat, name, sizeof(name));
+
+    person_present = true;                 /* a face IS visible */
+    last_person_tick = xTaskGetTickCount();
+
+    if (result == FACE_AUTHORIZED) {
+        snprintf(oled_identity, sizeof(oled_identity), "%.8s ALLOW", name);
+        ESP_LOGI(TAG, "AUTHORIZED: %s -> open", name);
+        access_result = FACE_AUTHORIZED;
+        if (!door_open) {
+            set_door(true);
+        }
+        udp_reply(sock, remote, remote_len, 'A');
+    } else if (result == FACE_DENIED) {
+        snprintf(oled_identity, sizeof(oled_identity), "%.8s DENY", name);
+        ESP_LOGI(TAG, "DENIED: %s -> stay closed", name);
+        access_result = FACE_DENIED;
+        if (door_open) {
+            set_door(false);
+        }
+        oled_refresh();
+        udp_reply(sock, remote, remote_len, 'D');
+    } else {
+        snprintf(oled_identity, sizeof(oled_identity), "UNKNOWN");
+        ESP_LOGI(TAG, "UNKNOWN face -> stay closed");
+        access_result = FACE_UNKNOWN;
+        if (door_open) {
+            set_door(false);
+        }
+        oled_refresh();
+        udp_reply(sock, remote, remote_len, 'U');
+    }
+}
+
 /* UDP control channel: immune to the MJPEG stream blocking the HTTP task.
- * The PC sends "P" (person) or "N" (nobody) as single UDP datagrams. */
+ * Level 2: "P"/"N" presence. Level 3: E/I/L/C identity commands. */
 static void control_udp_task(void *arg)
 {
     (void)arg;
@@ -372,21 +439,59 @@ static void control_udp_task(void *arg)
 
     ESP_LOGI(TAG, "UDP control listening on port %d", CONTROL_UDP_PORT);
 
-    char buf[16];
+    /* 1 cmd + 1 id + 1 perm + 1 namelen + 31 name + 512 feat = 547 */
+    uint8_t buf[600];
     while (true) {
         struct sockaddr_in remote;
         socklen_t remote_len = sizeof(remote);
-        int len = recvfrom(sock, buf, sizeof(buf) - 1, 0,
+        int len = recvfrom(sock, buf, sizeof(buf), 0,
                            (struct sockaddr *)&remote, &remote_len);
         if (len <= 0) {
             continue;
         }
-        buf[len] = '\0';
 
-        if (buf[0] == 'P' || buf[0] == 'p') {
+        switch (buf[0]) {
+        case 'P': case 'p':              /* level-2 presence, legacy */
             report_person();
-        } else if (buf[0] == 'N' || buf[0] == 'n') {
+            break;
+        case 'N': case 'n':
             report_nobody();
+            break;
+        case 'E': {                      /* enroll user */
+            if (len < 4) {
+                udp_reply(sock, &remote, remote_len, 'F');
+                break;
+            }
+            uint8_t id = buf[1];
+            uint8_t perm = buf[2];
+            uint8_t namelen = buf[3];
+            if (namelen > 31 || len < 4 + namelen + FACE_FEAT_BYTES) {
+                udp_reply(sock, &remote, remote_len, 'F');
+                break;
+            }
+            char name[32] = {0};
+            memcpy(name, &buf[4], namelen);
+            const uint8_t *feat = &buf[4 + namelen];
+            bool ok = face_db_store(id, perm, name, feat);
+            udp_reply(sock, &remote, remote_len, ok ? 'K' : 'F');
+            break;
+        }
+        case 'I':                        /* identify */
+            handle_identify(sock, &remote, remote_len, &buf[1], len - 1);
+            break;
+        case 'L': {                      /* list: reply count */
+            char count = (char)face_db_count();
+            udp_reply(sock, &remote, remote_len, count);
+            break;
+        }
+        case 'C':                        /* clear all users */
+            face_db_clear();
+            snprintf(oled_identity, sizeof(oled_identity), "IDLE");
+            oled_refresh();
+            udp_reply(sock, &remote, remote_len, 'K');
+            break;
+        default:
+            break;
         }
     }
     close(sock);
@@ -640,10 +745,11 @@ void app_main(void)
     xTaskCreate(presence_task, "presence", 2048, NULL, 5, NULL);
 
     init_wifi();
+    face_db_init();          /* NVS is initialised inside init_wifi() */
     start_webserver();
 
     /* Start UDP control AFTER WiFi/network stack is fully up. */
-    xTaskCreate(control_udp_task, "udp_ctrl", 3072, NULL, 5, NULL);
+    xTaskCreate(control_udp_task, "udp_ctrl", 6144, NULL, 5, NULL);
 
-    ESP_LOGI(TAG, "Ready at http://%s/ (video + presence door control).", device_ip);
+    ESP_LOGI(TAG, "Ready at http://%s/ (video + presence + identity access).", device_ip);
 }

@@ -20,8 +20,13 @@ from face_lib import (UDP_PORT, build_identify, extract_feature,
                       make_detector, make_recognizer, REPLY_TEXT,
                       udp_socket)
 
-SEND_INTERVAL = 0.35     # min seconds between feature sends (keepalive)
-MIN_FACE_W = 40       # QQVGA stream: faces are small; 80 was too strict
+MIN_FACE_W = 40         # QQVGA stream: faces are small; 80 was too strict
+
+# Two-stage detection (cheap first, expensive only when needed):
+#   Stage 1: YuNet face detection every frame (~1ms, no network).
+#   Stage 2: SFace feature + UDP match only on state change, then rarely.
+KEEPALIVE_SEC = 0.5     # send 1-byte 'K' this often while a face is visible
+REVERIFY_SEC = 3.0      # re-run full identity check this often (catch swaps)
 
 
 def main():
@@ -42,10 +47,28 @@ def main():
         sys.exit(1)
 
     sock = udp_socket()
-    last_send = 0.0
     last_reply = b""
     frames = 0
     heartbeat = time.time()
+
+    # Two-stage state machine:
+    #   no face -> face  : full identify ONCE (SFace + UDP 'I'), start keepalive
+    #   face persists    : 1-byte 'K' keepalive; re-identify every REVERIFY_SEC
+    #   face -> no face  : send 'N' once so the board closes immediately
+    face_visible = False
+    last_verify = 0.0
+    last_keepalive = 0.0
+
+    def identify(frame, face):
+        """Stage 2: extract feature and ask the board to decide access."""
+        feat = extract_feature(rec, frame, face)
+        sock.sendto(build_identify(feat), board)
+        sock.settimeout(0.3)
+        try:
+            data, _ = sock.recvfrom(64)
+            return data[:1]
+        except socket.timeout:
+            return None
 
     try:
         while True:
@@ -68,25 +91,41 @@ def main():
             det.setInputSize((w, h))
             _, faces = det.detect(frame)
             face = faces[0] if faces is not None and len(faces) > 0 else None
+            face_ok = face is not None and face[2] >= MIN_FACE_W
 
-            if face is not None and face[2] >= MIN_FACE_W:
+            if face_ok:
                 x, y, fw, fh = face[:4].astype(int)
                 cv2.rectangle(frame, (x, y), (x + fw, y + fh), (0, 255, 0), 2)
 
-                if now - last_send >= SEND_INTERVAL:
-                    feat = extract_feature(rec, frame, face)
-                    sock.sendto(build_identify(feat), board)
-                    last_send = now
-                    sock.settimeout(0.25)
-                    try:
-                        data, _ = sock.recvfrom(64)
-                        last_reply = data[:1]
-                    except socket.timeout:
-                        pass
+                if not face_visible:
+                    # Stage 2 on transition: new face appeared, verify now.
+                    reply = identify(frame, face)
+                    if reply:
+                        last_reply = reply
+                    face_visible = True
+                    last_verify = now
+                    last_keepalive = now
+                    print(f"[{time.strftime('%H:%M:%S')}] face appeared -> "
+                          f"identify: {REPLY_TEXT.get(reply, reply)}", flush=True)
+                elif now - last_verify >= REVERIFY_SEC:
+                    # Same face for a while: re-check in case person swapped.
+                    reply = identify(frame, face)
+                    if reply:
+                        last_reply = reply
+                    last_verify = now
+                    last_keepalive = now
+                elif now - last_keepalive >= KEEPALIVE_SEC:
+                    # Cheap 1-byte keepalive: keep door from auto-closing,
+                    # but never triggers opening (that is 'I' only).
+                    sock.sendto(b"K", board)
+                    last_keepalive = now
             else:
-                last_reply = b""
+                if face_visible:
+                    # Face gone: tell the board to close right away.
+                    sock.sendto(b"N", board)
+                    face_visible = False
+                    last_reply = b""
 
-            face_ok = face is not None and len(face) > 0
             label = REPLY_TEXT.get(last_reply,
                                    "SCANNING..." if face_ok else "NO FACE")
             color = ((0, 200, 0) if last_reply == b"A" else

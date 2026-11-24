@@ -463,6 +463,15 @@ static void control_udp_task(void *arg)
         case 'N': case 'n':
             report_nobody();
             break;
+        case 'K': case 'k':              /* level-3 keepalive, NO door action */
+            /* Face still visible. Only refresh the presence timer so the
+             * door does not auto-close. Never opens: access is decided
+             * solely by 'I' (identify) replies. This avoids the level-2
+             * bug where 'P' would open for ANY face, even unauthorized. */
+            person_present = true;
+            last_person_tick = xTaskGetTickCount();
+            oled_refresh();
+            break;
         case 'E': {                      /* enroll user */
             if (len < 4) {
                 udp_reply(sock, &remote, remote_len, 'F');

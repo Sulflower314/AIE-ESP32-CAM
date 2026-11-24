@@ -18,7 +18,7 @@ from face_lib import (PERM_ALLOW, PERM_DENY, UDP_PORT, build_enroll,
                       REPLY_TEXT, send_and_wait, udp_socket)
 
 SAMPLES = 8             # number of frames to average (better stability)
-MIN_FACE_W = 80         # ignore tiny/far faces
+MIN_FACE_W = 40         # QQVGA stream gives small faces; 80 was too strict
 
 
 def main():
@@ -92,6 +92,8 @@ def main():
                             cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                             (0, 0, 255), 2)
 
+            show = cv2.resize(show, None, fx=3, fy=3,
+                              interpolation=cv2.INTER_NEAREST)
             cv2.imshow("Enroll - press q to abort", show)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 print("Aborted by user.", flush=True)

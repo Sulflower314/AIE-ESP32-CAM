@@ -21,7 +21,7 @@ from face_lib import (UDP_PORT, build_identify, extract_feature,
                       udp_socket)
 
 SEND_INTERVAL = 0.35     # min seconds between feature sends (keepalive)
-MIN_FACE_W = 80
+MIN_FACE_W = 40       # QQVGA stream: faces are small; 80 was too strict
 
 
 def main():
@@ -93,7 +93,9 @@ def main():
                      (0, 0, 220) if last_reply in (b"D", b"U") else (255, 255, 0))
             cv2.putText(frame, label, (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.85, color, 2)
-            cv2.imshow("ESP32-CAM access control", frame)
+            view = cv2.resize(frame, None, fx=3, fy=3,
+                              interpolation=cv2.INTER_NEAREST)
+            cv2.imshow("ESP32-CAM access control", view)
 
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break

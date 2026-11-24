@@ -38,7 +38,7 @@ REPLY_TEXT = {
 
 def make_detector():
     det = cv2.FaceDetectorYN.create(MODEL_DET, "", (320, 240),
-                                    score_threshold=0.6,
+                                    score_threshold=0.5,
                                     nms_threshold=0.3, top_k=5000)
     det.setInputSize((320, 240))
     return det

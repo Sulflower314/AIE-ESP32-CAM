@@ -38,23 +38,25 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `camera_stream/` | ESP-IDF 主工程：`main/` 源码、`firmware/` 本机烧录固件（app bin 不入库）、`wifi_credentials.csv.example`、`flash.py` + `烧录.bat`、`sdkconfig.defaults` |
+| `camera_stream/` | ESP-IDF 主工程：`main/` 源码、`firmware/` 本机烧录固件（app bin 不入库）、`flash.py` + `烧录.bat`、`sdkconfig.defaults`（热点凭据不存文件，烧录时询问） |
 | `pc_detector/` | 电脑端 OpenCV YuNet 人脸检测、`运行检测.bat`、`models/`（232 KB onnx） |
 | `oled_only/`、`oled_servo_test/` | 早期 OLED / 舵机单测源码，留作参考 |
 | `.workbuddy/`（不入库） | 本机会话记忆与串口调试脚本 |
 
 ## 快速开始
 
-### 1. 配置 WiFi（烧录时注入，零编译换热点）
+### 1. 配置 WiFi（烧录时问你，零文件、零编译）
 
-```bash
-cd ESP32-CAM-Codex/camera_stream
-copy wifi_credentials.csv.example wifi_credentials.csv
+**不用提前配置任何文件。** 双击 `烧录.bat` 后，脚本会先问你：
+
+```
+WiFi SSID: 
+WiFi password (hidden): 
 ```
 
-编辑 `wifi_credentials.csv` 填入自己的 2.4 GHz 热点 SSID / 密码。烧录脚本会用它生成 NVS 镜像并写入 `nvs` 分区（`0x11000`，24 KB），固件启动时从 NVS 读取——**固件里不含任何凭据，换热点只需改这个 CSV 再跑一次 `烧录.bat`，不用重新编译**。
+输入 2.4 GHz 热点的名称和密码（密码输入时不显示），脚本据此临时生成 NVS 镜像写入板子 `nvs` 分区（`0x11000`，24 KB），**烧完立刻删除临时文件**。密码不落盘、不进仓库，固件里也没有。换热点只需重跑 `烧录.bat` 再输一次，不用重新编译。
 
-该 CSV 与生成的 `firmware/wifi_nvs.bin` 都被 `.gitignore` 忽略，绝不提交；仓库里只有占位符模板。若 NVS 里没有凭据（例如只烧了 app），板子会自动回退到自建热点 `ESP32-CAM / 12345678`，串口打印警告。
+若 NVS 里没有凭据（例如只烧了 app），板子会自动回退到自建热点 `ESP32-CAM / 12345678`，串口打印警告。
 
 > 注意：注入会覆盖整个 NVS 分区。第三档若要在 NVS 存人脸特征，需改成板子运行时写入或另划分区，避免每次烧录把特征擦掉。
 
@@ -79,7 +81,7 @@ idf.py build
 
 烧录地址：bootloader `0x1000` / 分区表 `0x10000` / app `0x20000` / **NVS 配置 `0x11000`**。
 
-脚本在烧录前会先检查 CSV 存在且已填真实值，再调用 ESP-IDF 的 `nvs_partition_gen.py` 生成镜像；`烧录.bat` 用的是 IDF 自带 Python（`C:\Espressif\tools\python\v6.1.1`），若换了 SDK 路径请设置 `IDF_PATH`。
+脚本在烧录前会先问你热点名和密码，再调用 ESP-IDF 的 `nvs_partition_gen.py` 生成临时镜像，烧完自动删除；`烧录.bat` 用的是 IDF 自带 Python（`C:\Espressif\tools\python\v6.1.1`），若换了 SDK 路径请设置 `IDF_PATH`。
 
 ### 4. 运行检测
 
@@ -111,4 +113,4 @@ idf.py build
 
 ## 隐私
 
-`wifi_credentials.csv`（明文热点凭据）、`firmware/wifi_nvs.bin`（注入用 NVS 镜像）、`firmware/camera_stream.bin`（本机预编译固件）、`.workbuddy/`、`build/`、`sdkconfig`、`managed_components/` 均不入库。**固件源码里不含任何真实凭据**，提交前可用 `git grep --cached -E "YOUR_HOTSPOT|<你的密码>"` 自查暂存区。
+热点凭据**从不写进任何文件**：每次烧录时由脚本交互式询问，临时 NVS 镜像烧完即删。`.workbuddy/`、`build/`、`sdkconfig`、`managed_components/` 也均不入库。**仓库和固件里都不含任何真实凭据**，提交前可用 `git grep --cached -E "PASSWORD|<你的密码>"` 自查暂存区。

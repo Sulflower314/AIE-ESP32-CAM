@@ -24,9 +24,9 @@
 
 /* ============================================================
  * WiFi configuration - STATION mode (connect to phone hotspot).
- * SSID/password are injected into NVS by flash.py at flash time,
- * so changing the hotspot needs no rebuild. Format:
- * wifi_credentials.csv.example. No credentials are compiled in.
+ * SSID/password are asked interactively by flash.py and injected into
+ * NVS at flash time, so changing the hotspot needs no rebuild and no
+ * credentials are ever stored on disk or compiled in.
  * Both the PC and this board join the same hotspot, so the PC can
  * reach the board at the IP printed on the serial monitor.
  * ============================================================ */
@@ -489,8 +489,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
     }
 }
 
-/* WiFi credentials are NOT compiled into this firmware. flash.py generates
- * an NVS image from wifi_credentials.csv and writes it to the nvs partition
+/* WiFi credentials are NOT compiled into this firmware. flash.py asks for
+ * them interactively and writes a temporary NVS image to the nvs partition
  * (0x11000). Reading them here means changing the hotspot only requires
  * re-running the flash script - no rebuild, no recompile. */
 #if WIFI_USE_STA

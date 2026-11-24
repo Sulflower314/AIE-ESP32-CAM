@@ -4,11 +4,9 @@
 **/sdkconfig.old
 **/managed_components/
 
-# Local WiFi credentials - never commit
+# WiFi credentials are asked at flash time - never stored in any file
 **/wifi_credentials.csv
 **/wifi_config.h
-
-# Generated NVS image (contains plaintext hotspot password)
 **/firmware/wifi_nvs.bin
 
 # Prebuilt app firmware - keep local only

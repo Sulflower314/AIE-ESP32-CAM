@@ -22,7 +22,6 @@
 
 #include "nvs.h"
 #include "oled.h"
-#include "face_db.h"
 
 /* ============================================================
  * WiFi configuration - STATION mode (connect to phone hotspot).
@@ -78,10 +77,6 @@ static volatile TickType_t last_person_tick = 0;
 static char oled_net[24] = "AP MODE";
 static char oled_door[24] = "DOOR CLOSED";
 static char oled_identity[24] = "IDLE";   /* level-3 identification result */
-
-/* Level-3: last identified person drives access. DENIED / UNKNOWN must
- * never open the door, even though a face was detected. */
-static volatile face_result_t access_result = FACE_UNKNOWN;
 
 /* AI Thinker ESP32-CAM pinout, copied from the verified camera_oled project.
  * The sensor here is GC2145, which has no hardware JPEG encoder, so we
@@ -202,7 +197,6 @@ static void presence_task(void *arg)
             (now - last_person_tick) >= pdMS_TO_TICKS(PERSON_TIMEOUT_MS)) {
             person_present = false;
             last_person_tick = 0;
-            access_result = FACE_UNKNOWN;
             snprintf(oled_identity, sizeof(oled_identity), "IDLE");
             ESP_LOGI(TAG, "Person left -> 无人, closing door, re-judging next time");
             oled_refresh();
@@ -363,63 +357,18 @@ static esp_err_t nobody_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "OK");
 }
 
-/* Send a one-byte reply back to the PC that sent the request. */
-static void udp_reply(int sock, struct sockaddr_in *remote, socklen_t remote_len,
-                      char code)
-{
-    sendto(sock, &code, 1, 0, (struct sockaddr *)remote, remote_len);
-}
-
-/* Level-3 identify: compare the received 128-dim feature against NVS.
- * Reply A=authorized, D=registered-but-denied, U=unknown. Only
- * authorized opens the door; a face being present is not enough. */
-static void handle_identify(int sock, struct sockaddr_in *remote, socklen_t remote_len,
-                            const uint8_t *payload, int len)
-{
-    if (len != 1 + FACE_FEAT_BYTES) {
-        ESP_LOGW(TAG, "bad identify packet len=%d", len);
-        udp_reply(sock, remote, remote_len, 'U');
-        return;
-    }
-
-    const float *feat = (const float *)payload;   /* little-endian float32 */
-    char name[32] = {0};
-    face_result_t result = face_db_match(feat, name, sizeof(name));
-
-    person_present = true;                 /* a face IS visible */
-    last_person_tick = xTaskGetTickCount();
-
-    if (result == FACE_AUTHORIZED) {
-        snprintf(oled_identity, sizeof(oled_identity), "%.8s ALLOW", name);
-        ESP_LOGI(TAG, "AUTHORIZED: %s -> open", name);
-        access_result = FACE_AUTHORIZED;
-        if (!door_open) {
-            set_door(true);
-        }
-        udp_reply(sock, remote, remote_len, 'A');
-    } else if (result == FACE_DENIED) {
-        snprintf(oled_identity, sizeof(oled_identity), "%.8s DENY", name);
-        ESP_LOGI(TAG, "DENIED: %s -> stay closed", name);
-        access_result = FACE_DENIED;
-        if (door_open) {
-            set_door(false);
-        }
-        oled_refresh();
-        udp_reply(sock, remote, remote_len, 'D');
-    } else {
-        snprintf(oled_identity, sizeof(oled_identity), "UNKNOWN");
-        ESP_LOGI(TAG, "UNKNOWN face -> stay closed");
-        access_result = FACE_UNKNOWN;
-        if (door_open) {
-            set_door(false);
-        }
-        oled_refresh();
-        udp_reply(sock, remote, remote_len, 'U');
-    }
-}
-
 /* UDP control channel: immune to the MJPEG stream blocking the HTTP task.
- * Level 2: "P"/"N" presence. Level 3: E/I/L/C identity commands. */
+ *
+ * Level 3 (current): the PC does detection AND face matching locally, then
+ * sends a one-byte DECISION. The board has no feature database and simply
+ * executes:
+ *   A = authorized        -> open door
+ *   D = registered/denied -> keep closed
+ *   U = unknown           -> keep closed
+ *   K = keepalive         -> face still visible, don't auto-close, never opens
+ *   N = nobody            -> close now
+ * Level 2 (legacy): P = presence (opens for any face), N = nobody.
+ */
 static void control_udp_task(void *arg)
 {
     (void)arg;
@@ -445,8 +394,7 @@ static void control_udp_task(void *arg)
 
     ESP_LOGI(TAG, "UDP control listening on port %d", CONTROL_UDP_PORT);
 
-    /* 1 cmd + 1 id + 1 perm + 1 namelen + 31 name + 512 feat = 547 */
-    uint8_t buf[600];
+    uint8_t buf[8];                      /* only one-byte commands now */
     while (true) {
         struct sockaddr_in remote;
         socklen_t remote_len = sizeof(remote);
@@ -457,53 +405,49 @@ static void control_udp_task(void *arg)
         }
 
         switch (buf[0]) {
-        case 'P': case 'p':              /* level-2 presence, legacy */
-            report_person();
+        case 'A': case 'a':              /* PC decided: authorized */
+            person_present = true;
+            last_person_tick = xTaskGetTickCount();
+            snprintf(oled_identity, sizeof(oled_identity), "AUTHORIZED");
+            ESP_LOGI(TAG, "PC decision AUTHORIZED -> open door");
+            if (!door_open) {
+                set_door(true);
+            } else {
+                oled_refresh();
+            }
             break;
-        case 'N': case 'n':
-            report_nobody();
+        case 'D': case 'd':              /* registered but denied */
+            person_present = true;
+            last_person_tick = xTaskGetTickCount();
+            snprintf(oled_identity, sizeof(oled_identity), "NO ACCESS");
+            ESP_LOGI(TAG, "PC decision NO ACCESS -> stay closed");
+            if (door_open) {
+                set_door(false);
+            }
+            oled_refresh();
             break;
-        case 'K': case 'k':              /* level-3 keepalive, NO door action */
-            /* Face still visible. Only refresh the presence timer so the
-             * door does not auto-close. Never opens: access is decided
-             * solely by 'I' (identify) replies. This avoids the level-2
-             * bug where 'P' would open for ANY face, even unauthorized. */
+        case 'U': case 'u':              /* unregistered */
+            person_present = true;
+            last_person_tick = xTaskGetTickCount();
+            snprintf(oled_identity, sizeof(oled_identity), "UNKNOWN");
+            ESP_LOGI(TAG, "PC decision UNKNOWN -> stay closed");
+            if (door_open) {
+                set_door(false);
+            }
+            oled_refresh();
+            break;
+        case 'K': case 'k':              /* keepalive: no door action */
             person_present = true;
             last_person_tick = xTaskGetTickCount();
             oled_refresh();
             break;
-        case 'E': {                      /* enroll user */
-            if (len < 4) {
-                udp_reply(sock, &remote, remote_len, 'F');
-                break;
-            }
-            uint8_t id = buf[1];
-            uint8_t perm = buf[2];
-            uint8_t namelen = buf[3];
-            if (namelen > 31 || len < 4 + namelen + FACE_FEAT_BYTES) {
-                udp_reply(sock, &remote, remote_len, 'F');
-                break;
-            }
-            char name[32] = {0};
-            memcpy(name, &buf[4], namelen);
-            const uint8_t *feat = &buf[4 + namelen];
-            bool ok = face_db_store(id, perm, name, feat);
-            udp_reply(sock, &remote, remote_len, ok ? 'K' : 'F');
-            break;
-        }
-        case 'I':                        /* identify */
-            handle_identify(sock, &remote, remote_len, &buf[1], len - 1);
-            break;
-        case 'L': {                      /* list: reply count */
-            char count = (char)face_db_count();
-            udp_reply(sock, &remote, remote_len, count);
-            break;
-        }
-        case 'C':                        /* clear all users */
-            face_db_clear();
+        case 'N': case 'n':              /* nobody: close now */
+            report_nobody();
             snprintf(oled_identity, sizeof(oled_identity), "IDLE");
             oled_refresh();
-            udp_reply(sock, &remote, remote_len, 'K');
+            break;
+        case 'P': case 'p':              /* level-2 legacy: opens any face */
+            report_person();
             break;
         default:
             break;
@@ -760,7 +704,6 @@ void app_main(void)
     xTaskCreate(presence_task, "presence", 2048, NULL, 5, NULL);
 
     init_wifi();
-    face_db_init();          /* NVS is initialised inside init_wifi() */
     start_webserver();
 
     /* Start UDP control AFTER WiFi/network stack is fully up. */

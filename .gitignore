@@ -9,6 +9,9 @@
 **/wifi_config.h
 **/firmware/wifi_nvs.bin
 
+# Face feature database (identity data - local only, never commit)
+**/faces.json
+
 # Prebuilt app firmware - keep local only
 **/firmware/camera_stream.bin
 

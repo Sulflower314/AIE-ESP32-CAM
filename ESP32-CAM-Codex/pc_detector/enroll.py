@@ -1,24 +1,25 @@
-"""Level-3 user enrollment: register a person's face into the board's NVS.
+"""Level-3 enrollment: register a face into the LOCAL feature store.
+
+The PC stores the feature in faces.json (git-ignored). The board no longer
+holds identity data; it only receives the final decision at run time.
 
 Usage:
   python enroll.py http://172.20.10.3/ 0 1 "Alice"
 
 Args: <board_url> <user_id 0..7> <permission 1=allow 0=deny> <name>
-Collects several good frames, averages features, sends them to the board.
 """
 import sys
 import time
-from urllib.parse import urlparse
 
 import cv2
 import numpy as np
 
-from face_lib import (PERM_ALLOW, PERM_DENY, UDP_PORT, build_enroll,
-                      extract_feature, make_detector, make_recognizer,
-                      REPLY_TEXT, send_and_wait, udp_socket)
+import face_store
+from face_lib import (PERM_ALLOW, PERM_DENY,
+                      extract_feature_vec, make_detector, make_recognizer)
 
-SAMPLES = 8             # number of frames to average (better stability)
-MIN_FACE_W = 40         # QQVGA stream gives small faces; 80 was too strict
+SAMPLES = 8
+MIN_FACE_W = 40
 
 
 def main():
@@ -29,9 +30,6 @@ def main():
 
     base = sys.argv[1].rstrip("/")
     stream_url = base + "/stream"
-    board_host = urlparse(base).hostname or "192.168.4.1"
-    board = (board_host, UDP_PORT)
-
     try:
         user_id = int(sys.argv[2])
         permission = int(sys.argv[3])
@@ -41,14 +39,14 @@ def main():
     name = " ".join(sys.argv[4:])
 
     if not 0 <= user_id <= 7:
-        print("ERROR: user_id must be 0..7 (8 users max).")
+        print("ERROR: user_id must be 0..7.")
         sys.exit(1)
     if permission not in (PERM_ALLOW, PERM_DENY):
         print("ERROR: permission must be 1 (allow) or 0 (deny).")
         sys.exit(1)
 
-    print(f"Board   : {board_host}:{UDP_PORT}")
-    print(f"User    : id={user_id} name={name} "
+    print(f"Store  : {face_store.STORE_PATH}")
+    print(f"User   : id={user_id} name={name} "
           f"permission={'ALLOW' if permission else 'DENY'}")
     print(f"Opening stream {stream_url} ...", flush=True)
 
@@ -59,9 +57,7 @@ def main():
         print("ERROR: cannot open stream. Check board IP and WiFi.")
         sys.exit(1)
 
-    sock = udp_socket()
     features = []
-
     print("Look at the camera, straight face, good light.", flush=True)
     print(f"Collecting {SAMPLES} samples - press q to abort.", flush=True)
 
@@ -82,8 +78,8 @@ def main():
             if face is not None and face[2] >= MIN_FACE_W:
                 x, y, fw, fh = face[:4].astype(int)
                 cv2.rectangle(show, (x, y), (x + fw, y + fh), (0, 255, 0), 2)
-                feat = extract_feature(rec, frame, face)
-                features.append(np.frombuffer(feat, dtype="<f4"))
+                vec = extract_feature_vec(rec, frame, face)
+                features.append(vec)
                 cv2.putText(show, f"sample {len(features)}/{SAMPLES}",
                             (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                             (0, 255, 0), 2)
@@ -106,22 +102,17 @@ def main():
         print("ERROR: not enough good samples. Try again with better light.")
         sys.exit(1)
 
-    # Average then L2-normalise (cosine comparison on the board).
+    # Average all samples, then normalise once. Same normalisation is used
+    # at recognition time, so the cosine comparison is consistent.
     avg = np.mean(np.stack(features), axis=0)
     avg /= (np.linalg.norm(avg) + 1e-9)
-    feat_bytes = avg.astype("<f4").tobytes()
+    face_store.put(user_id, name, permission, avg)
 
-    payload = build_enroll(user_id, permission, name, feat_bytes)
-    reply = send_and_wait(sock, board, payload, timeout=2.0)
-    sock.close()
-
-    if reply == b"K":
-        print(f"ENROLLED OK: {name} (id={user_id}, "
-              f"{'ALLOW' if permission else 'DENY'})", flush=True)
-    else:
-        print(f"Enroll FAILED. Board reply: {REPLY_TEXT.get(reply, reply)}",
-              flush=True)
-        sys.exit(1)
+    users = face_store.load()
+    print(f"ENROLLED OK: {name} (id={user_id}, "
+          f"{'ALLOW' if permission else 'DENY'})", flush=True)
+    print(f"Total users in local store: {len(users)} "
+          f"([{', '.join(str(u['id']) for u in users)}])", flush=True)
 
 
 if __name__ == "__main__":

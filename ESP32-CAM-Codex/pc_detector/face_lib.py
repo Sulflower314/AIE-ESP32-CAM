@@ -3,14 +3,14 @@
 Face pipeline: YuNet detects face -> SFace extracts 128-dim float feature.
 Transport: UDP port 8888 to the ESP32-CAM board (same port as level 2).
 
-Packet protocol (all little-endian):
-  P / N                         legacy presence (level 2, kept for compat)
-  E id perm namelen name feat   enroll: store user feature+permission (512B feat)
-  I feat                        identify: board replies A/D/U
-  L                             list users
-  C                             clear all users
-
-Reply codes: K=ok, A=authorized, D=registered-but-denied, U=unknown.
+Level-3 protocol: the PC does detection AND comparison locally; the board
+only receives a one-byte decision over UDP port 8888:
+  A = authorized -> open door
+  D = registered but denied -> keep closed
+  U = unregistered -> keep closed
+  K = keepalive (face still visible) -> do not auto-close, never opens
+  N = nobody -> close now
+Level-2 legacy: P (presence, opens) / N (nobody). Kept for the old script.
 """
 import os
 import socket
@@ -53,6 +53,15 @@ def extract_feature(recognizer, frame, face):
     aligned = recognizer.alignCrop(frame, face)
     feat = recognizer.feature(aligned)          # np.ndarray (128, 1) float32
     return feat.astype("<f4").tobytes()
+
+
+def extract_feature_vec(recognizer, frame, face):
+    """Return L2-normalised 128-dim float32 vector for cosine comparison."""
+    import numpy as np
+    raw = extract_feature(recognizer, frame, face)
+    vec = np.frombuffer(raw, dtype="<f4").astype(np.float32).copy()
+    vec /= (np.linalg.norm(vec) + 1e-9)
+    return vec
 
 
 def udp_socket(timeout=1.0):

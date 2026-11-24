@@ -1,11 +1,10 @@
-"""Level-3: PC-side face detection + feature extraction driving the door.
+"""Level-3 access control: PC detects AND identifies; board only executes.
 
-Flow: MJPEG stream -> YuNet detect -> SFace feature -> UDP 'I' to board
-      -> board matches against NVS, replies A (authorized) / D (denied) /
-         U (unknown) -> board opens door only for A.
+Flow: MJPEG stream -> YuNet detect -> SFace feature -> local cosine match
+      -> send one byte (A/D/U/K/N) to the board -> board opens only for A.
 
-The board keeps the identity database and makes the access decision.
-This PC script stores no identity data.
+Identity data lives in pc_detector/faces.json (git-ignored), never on the
+board and never in git. The board has no feature database.
 
 Usage:
   python access.py http://172.20.10.3/
@@ -16,17 +15,13 @@ from urllib.parse import urlparse
 
 import cv2
 
-from face_lib import (UDP_PORT, build_identify, extract_feature,
-                      make_detector, make_recognizer, REPLY_TEXT,
-                      udp_socket)
+import face_store
+from face_lib import (UDP_PORT, extract_feature_vec, make_detector,
+                      make_recognizer, REPLY_TEXT, udp_socket)
 
-MIN_FACE_W = 40         # QQVGA stream: faces are small; 80 was too strict
-
-# Two-stage detection (cheap first, expensive only when needed):
-#   Stage 1: YuNet face detection every frame (~1ms, no network).
-#   Stage 2: SFace feature + UDP match only on state change, then rarely.
-KEEPALIVE_SEC = 0.5     # send 1-byte 'K' this often while a face is visible
-REVERIFY_SEC = 3.0      # re-run full identity check this often (catch swaps)
+MIN_FACE_W = 40
+KEEPALIVE_SEC = 0.5
+RECHECK_SEC = 3.0
 
 
 def main():
@@ -36,6 +31,8 @@ def main():
     board = (board_host, UDP_PORT)
 
     print(f"Board  : {board_host}:{UDP_PORT}", flush=True)
+    print(f"Store  : {face_store.STORE_PATH} "
+          f"({len(face_store.load())} users)", flush=True)
     print(f"Stream : {stream_url}", flush=True)
     print("Press 'q' in the video window to quit.\n", flush=True)
 
@@ -47,28 +44,23 @@ def main():
         sys.exit(1)
 
     sock = udp_socket()
-    last_reply = b""
+    face_visible = False
+    last_check = 0.0
+    last_keepalive = 0.0
+    last_code = b""
+    last_sim = 0.0
     frames = 0
     heartbeat = time.time()
 
-    # Two-stage state machine:
-    #   no face -> face  : full identify ONCE (SFace + UDP 'I'), start keepalive
-    #   face persists    : 1-byte 'K' keepalive; re-identify every REVERIFY_SEC
-    #   face -> no face  : send 'N' once so the board closes immediately
-    face_visible = False
-    last_verify = 0.0
-    last_keepalive = 0.0
-
-    def identify(frame, face):
-        """Stage 2: extract feature and ask the board to decide access."""
-        feat = extract_feature(rec, frame, face)
-        sock.sendto(build_identify(feat), board)
-        sock.settimeout(0.3)
-        try:
-            data, _ = sock.recvfrom(64)
-            return data[:1]
-        except socket.timeout:
-            return None
+    def decide(frame, face):
+        """Extract a normalised feature and match locally; send only result."""
+        nonlocal last_code, last_sim
+        vec = extract_feature_vec(rec, frame, face)
+        code, _name, sim = face_store.match(vec)
+        last_code, last_sim = code, sim
+        sock.sendto(code, board)         # board just opens/keeps closed
+        print(f"[{time.strftime('%H:%M:%S')}] match {_name or '-'} "
+              f"sim={sim:.3f} -> {REPLY_TEXT.get(code, code)}", flush=True)
 
     try:
         while True:
@@ -98,40 +90,31 @@ def main():
                 cv2.rectangle(frame, (x, y), (x + fw, y + fh), (0, 255, 0), 2)
 
                 if not face_visible:
-                    # Stage 2 on transition: new face appeared, verify now.
-                    reply = identify(frame, face)
-                    if reply:
-                        last_reply = reply
+                    decide(frame, face)          # new face: full check now
                     face_visible = True
-                    last_verify = now
+                    last_check = now
                     last_keepalive = now
-                    print(f"[{time.strftime('%H:%M:%S')}] face appeared -> "
-                          f"identify: {REPLY_TEXT.get(reply, reply)}", flush=True)
-                elif now - last_verify >= REVERIFY_SEC:
-                    # Same face for a while: re-check in case person swapped.
-                    reply = identify(frame, face)
-                    if reply:
-                        last_reply = reply
-                    last_verify = now
+                elif now - last_check >= RECHECK_SEC:
+                    decide(frame, face)          # periodic recheck
+                    last_check = now
                     last_keepalive = now
                 elif now - last_keepalive >= KEEPALIVE_SEC:
-                    # Cheap 1-byte keepalive: keep door from auto-closing,
-                    # but never triggers opening (that is 'I' only).
-                    sock.sendto(b"K", board)
+                    sock.sendto(b"K", board)     # face still here, don't close
                     last_keepalive = now
             else:
                 if face_visible:
-                    # Face gone: tell the board to close right away.
-                    sock.sendto(b"N", board)
+                    sock.sendto(b"N", board)     # face gone -> close now
                     face_visible = False
-                    last_reply = b""
+                    last_code = b""
 
-            label = REPLY_TEXT.get(last_reply,
-                                   "SCANNING..." if face_ok else "NO FACE")
-            color = ((0, 200, 0) if last_reply == b"A" else
-                     (0, 0, 220) if last_reply in (b"D", b"U") else (255, 255, 0))
+            if face_ok:
+                label = f"{REPLY_TEXT.get(last_code, 'SCANNING')} {last_sim:.2f}"
+            else:
+                label = "NO FACE"
+            color = ((0, 200, 0) if last_code == b"A" else
+                     (0, 0, 220) if last_code in (b"D", b"U") else (255, 255, 0))
             cv2.putText(frame, label, (10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.85, color, 2)
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
             view = cv2.resize(frame, None, fx=3, fy=3,
                               interpolation=cv2.INTER_NEAREST)
             cv2.imshow("ESP32-CAM access control", view)
@@ -145,5 +128,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import socket
     main()

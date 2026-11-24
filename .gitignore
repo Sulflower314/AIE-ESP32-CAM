@@ -5,9 +5,13 @@
 **/managed_components/
 
 # Local WiFi credentials - never commit
+**/wifi_credentials.csv
 **/wifi_config.h
 
-# Prebuilt app firmware embeds local WiFi credentials - keep it local only
+# Generated NVS image (contains plaintext hotspot password)
+**/firmware/wifi_nvs.bin
+
+# Prebuilt app firmware - keep local only
 **/firmware/camera_stream.bin
 
 # Local working data (WorkBuddy memory, serial captures, scratch files)

@@ -19,17 +19,26 @@
 #include "img_converters.h"
 #include "nvs_flash.h"
 
+#include "nvs.h"
 #include "oled.h"
-#include "wifi_config.h"
 
 /* ============================================================
  * WiFi configuration - STATION mode (connect to phone hotspot).
- * SSID/password live in wifi_config.h, which is git-ignored.
- * Copy wifi_config.h.example -> wifi_config.h before building.
+ * SSID/password are injected into NVS by flash.py at flash time,
+ * so changing the hotspot needs no rebuild. Format:
+ * wifi_credentials.csv.example. No credentials are compiled in.
  * Both the PC and this board join the same hotspot, so the PC can
  * reach the board at the IP printed on the serial monitor.
  * ============================================================ */
 #define WIFI_USE_STA        1
+
+/* Fallback SoftAP, used when NVS contains no STA credentials. */
+#define WIFI_AP_SSID        "ESP32-CAM"
+#define WIFI_AP_PASSWORD    "12345678"
+
+#define NVS_NAMESPACE       "wifi_cfg"
+#define CRED_SSID_BUF_LEN        33
+#define CRED_PASS_BUF_LEN        65
 
 #define SERVER_PORT         80
 #define CONTROL_UDP_PORT    8888
@@ -480,6 +489,37 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
     }
 }
 
+/* WiFi credentials are NOT compiled into this firmware. flash.py generates
+ * an NVS image from wifi_credentials.csv and writes it to the nvs partition
+ * (0x11000). Reading them here means changing the hotspot only requires
+ * re-running the flash script - no rebuild, no recompile. */
+#if WIFI_USE_STA
+static bool load_wifi_credentials(char *ssid, size_t ssid_len,
+                                  char *password, size_t pass_len)
+{
+    nvs_handle_t handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        ESP_LOGW(TAG, "NVS namespace '%s' missing - run flash.py to inject credentials",
+                 NVS_NAMESPACE);
+        return false;
+    }
+
+    size_t len = ssid_len;
+    esp_err_t e_ssid = nvs_get_str(handle, "ssid", ssid, &len);
+    len = pass_len;
+    esp_err_t e_pass = nvs_get_str(handle, "password", password, &len);
+    nvs_close(handle);
+
+    if (e_ssid != ESP_OK || e_pass != ESP_OK || ssid[0] == '\0') {
+        ESP_LOGW(TAG, "Incomplete WiFi credentials in NVS (ssid:%s pass:%s)",
+                 esp_err_to_name(e_ssid), esp_err_to_name(e_pass));
+        return false;
+    }
+    ESP_LOGI(TAG, "WiFi credentials loaded from NVS, SSID: %s", ssid);
+    return true;
+}
+#endif
+
 static void init_wifi(void)
 {
     /* NVS may be left in an inconsistent state by repeated flashing.
@@ -507,34 +547,46 @@ static void init_wifi(void)
     wifi_init_config_t wifi_cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&wifi_cfg));
 
+    bool sta_mode = false;
+
 #if WIFI_USE_STA
-    esp_netif_create_default_wifi_sta();
-    wifi_config_t cfg = {0};
-    strncpy((char *)cfg.sta.ssid, WIFI_STA_SSID, sizeof(cfg.sta.ssid) - 1);
-    strncpy((char *)cfg.sta.password, WIFI_STA_PASSWORD, sizeof(cfg.sta.password) - 1);
-    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    oled_set_net("WIFI WAIT");
-#else
-    esp_netif_create_default_wifi_ap();
-    wifi_config_t cfg = {0};
-    strncpy((char *)cfg.ap.ssid, WIFI_AP_SSID, sizeof(cfg.ap.ssid) - 1);
-    cfg.ap.ssid_len = strlen(WIFI_AP_SSID);
-    strncpy((char *)cfg.ap.password, WIFI_AP_PASSWORD, sizeof(cfg.ap.password) - 1);
-    cfg.ap.channel = 1;
-    cfg.ap.authmode = WIFI_AUTH_WPA_WPA2_PSK;
-    cfg.ap.max_connection = 4;
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
-    oled_set_net("AP MODE");
+    char ssid[CRED_SSID_BUF_LEN] = {0};
+    char password[CRED_PASS_BUF_LEN] = {0};
+
+    if (load_wifi_credentials(ssid, sizeof(ssid), password, sizeof(password))) {
+        esp_netif_create_default_wifi_sta();
+        wifi_config_t cfg = {0};
+        strncpy((char *)cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid) - 1);
+        strncpy((char *)cfg.sta.password, password, sizeof(cfg.sta.password) - 1);
+        cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+        oled_set_net("WIFI WAIT");
+        sta_mode = true;
+    } else {
+        ESP_LOGW(TAG, "No usable credentials in NVS -> fallback to SoftAP");
+    }
 #endif
+
+    if (!sta_mode) {
+        esp_netif_create_default_wifi_ap();
+        wifi_config_t cfg = {0};
+        strncpy((char *)cfg.ap.ssid, WIFI_AP_SSID, sizeof(cfg.ap.ssid) - 1);
+        cfg.ap.ssid_len = strlen(WIFI_AP_SSID);
+        strncpy((char *)cfg.ap.password, WIFI_AP_PASSWORD, sizeof(cfg.ap.password) - 1);
+        cfg.ap.channel = 1;
+        cfg.ap.authmode = WIFI_AUTH_WPA_WPA2_PSK;
+        cfg.ap.max_connection = 4;
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
+        oled_set_net("AP MODE");
+    }
 
     ESP_ERROR_CHECK(esp_wifi_start());
 
-#if WIFI_USE_STA
-    ESP_ERROR_CHECK(esp_wifi_connect());
-#endif
+    if (sta_mode) {
+        ESP_ERROR_CHECK(esp_wifi_connect());
+    }
 }
 
 /* Tune the GC2145 to reduce the heavy color noise seen with its default

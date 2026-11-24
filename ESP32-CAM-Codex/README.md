@@ -15,10 +15,11 @@
 待完成：
 
 - 复测「人离开后自动关门」与反复进出响应（第二档完整验收项）。
+- 烧录实测新的「热点配置注入」链路（代码与固件已完成，待硬件验证）。
 - 第三档：身份门禁（板子 NVS 存特征与权限，电脑端提特征）。
 - 第四档：按键菜单 + 断电恢复。
 
-> `firmware/` 里本机保留着上一次成功编译的三件套，可直接双击 `烧录.bat`。**预编译的 app bin 不入库**：它内嵌了本机热点凭据，已被 `.gitignore` 忽略。clone 仓库后需先编译，把 `build/camera_stream.bin` 拷进 `firmware/` 才能烧录。
+> `firmware/` 里本机保留着编译好的三件套，可直接双击 `烧录.bat`（热点凭据由脚本在烧录时注入 NVS）。**预编译 app bin 不入库**，clone 仓库后需先编译，把 `build/camera_stream.bin` 拷进 `firmware/` 才能烧录。
 
 ## 硬件与接线
 
@@ -37,21 +38,25 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `camera_stream/` | ESP-IDF 主工程：`main/` 源码、`firmware/` 本机烧录固件（app bin 不入库）、`flash.py` + `烧录.bat`、`sdkconfig.defaults` |
+| `camera_stream/` | ESP-IDF 主工程：`main/` 源码、`firmware/` 本机烧录固件（app bin 不入库）、`wifi_credentials.csv.example`、`flash.py` + `烧录.bat`、`sdkconfig.defaults` |
 | `pc_detector/` | 电脑端 OpenCV YuNet 人脸检测、`运行检测.bat`、`models/`（232 KB onnx） |
 | `oled_only/`、`oled_servo_test/` | 早期 OLED / 舵机单测源码，留作参考 |
 | `.workbuddy/`（不入库） | 本机会话记忆与串口调试脚本 |
 
 ## 快速开始
 
-### 1. 配置 WiFi（重要）
+### 1. 配置 WiFi（烧录时注入，零编译换热点）
 
 ```bash
-cd ESP32-CAM-Codex/camera_stream/main
-copy wifi_config.h.example wifi_config.h
+cd ESP32-CAM-Codex/camera_stream
+copy wifi_credentials.csv.example wifi_credentials.csv
 ```
 
-编辑 `wifi_config.h` 填入自己的热点 SSID / 密码。**该文件已被 `.gitignore` 忽略，绝不提交**；仓库里只有占位符模板。把 `main.c` 的 `WIFI_USE_STA` 改成 `0` 可切回板子自建热点 `ESP32-CAM / 12345678`。
+编辑 `wifi_credentials.csv` 填入自己的 2.4 GHz 热点 SSID / 密码。烧录脚本会用它生成 NVS 镜像并写入 `nvs` 分区（`0x11000`，24 KB），固件启动时从 NVS 读取——**固件里不含任何凭据，换热点只需改这个 CSV 再跑一次 `烧录.bat`，不用重新编译**。
+
+该 CSV 与生成的 `firmware/wifi_nvs.bin` 都被 `.gitignore` 忽略，绝不提交；仓库里只有占位符模板。若 NVS 里没有凭据（例如只烧了 app），板子会自动回退到自建热点 `ESP32-CAM / 12345678`，串口打印警告。
+
+> 注意：注入会覆盖整个 NVS 分区。第三档若要在 NVS 存人脸特征，需改成板子运行时写入或另划分区，避免每次烧录把特征擦掉。
 
 ### 2. 编译
 
@@ -66,11 +71,15 @@ idf.py build
 
 修改 `sdkconfig.defaults` 后，需删除 `build/` 和 `sdkconfig` 再全量重编，否则不生效。编译产物 `build/camera_stream.bin` 拷到 `firmware/` 即可用于烧录。
 
+改热点配置**不需要**走这一步——只有改固件源码才需要重编译。
+
 ### 3. 烧录
 
-短接 IO0–GND → 双击 `烧录.bat`（`flash.py` 会自动识别 CH340 端口，不要写死 COM3）→ 看到 `Hash of data verified` 后拔 USB、取下短接线、按 RST。
+短接 IO0–GND → 双击 `烧录.bat`（`flash.py` 自动识别 CH340 端口，不要写死 COM3）→ 看到 `Hash of data verified` 后拔 USB、取下短接线、按 RST。
 
-烧录地址：bootloader `0x1000` / 分区表 `0x10000` / app `0x20000`。
+烧录地址：bootloader `0x1000` / 分区表 `0x10000` / app `0x20000` / **NVS 配置 `0x11000`**。
+
+脚本在烧录前会先检查 CSV 存在且已填真实值，再调用 ESP-IDF 的 `nvs_partition_gen.py` 生成镜像；`烧录.bat` 用的是 IDF 自带 Python（`C:\Espressif\tools\python\v6.1.1`），若换了 SDK 路径请设置 `IDF_PATH`。
 
 ### 4. 运行检测
 
@@ -97,8 +106,9 @@ idf.py build
 - `max_open_sockets` 受 lwIP 限制，`sdkconfig.defaults` 里必须有 `CONFIG_LWIP_MAX_SOCKETS=16`，代码里用 12。
 - 任何 `socket()` 调用必须在 `esp_netif_init()` 之后，否则 `tcpip_send_msg_wait_sem (Invalid mbox)` 断言崩溃。
 - 网页按钮用 GET 会被手机浏览器缓存 → 改 POST + `Cache-Control: no-store`。
+- 本工程分区表偏移是 `0x10000`（非默认 `0x8000`），NVS 分区在 `0x11000`；别照抄网上的 `0x9000`。
 - 抓串口日志是定位崩溃最快的手段，脚本 `.workbuddy/tmp/serial_capture.py` 带容错重试（不入库）。
 
 ## 隐私
 
-`wifi_config.h`（明文热点凭据）、`firmware/camera_stream.bin`（预编译固件内嵌凭据）、`.workbuddy/`、`build/`、`sdkconfig`、`managed_components/` 均不入库。提交前可用 `git grep --cached -E "SSID|PASSWORD|<你的密码>"` 自查暂存区。
+`wifi_credentials.csv`（明文热点凭据）、`firmware/wifi_nvs.bin`（注入用 NVS 镜像）、`firmware/camera_stream.bin`（本机预编译固件）、`.workbuddy/`、`build/`、`sdkconfig`、`managed_components/` 均不入库。**固件源码里不含任何真实凭据**，提交前可用 `git grep --cached -E "YOUR_HOTSPOT|<你的密码>"` 自查暂存区。

@@ -274,7 +274,11 @@ static esp_err_t stream_handler(httpd_req_t *req)
         /* GC2145 has no hardware JPEG encoder, so convert RGB565 -> JPEG. */
         uint8_t *jpg_buf = NULL;
         size_t jpg_len = 0;
-        bool converted = frame2jpg(frame, 92, &jpg_buf, &jpg_len);
+        /* Quality 92 -> 70: GC2145 has no hardware JPEG, so software
+         * encoding dominates frame time. SFace uses face geometry, not
+         * pixel beauty, so lower quality barely affects recognition but
+         * roughly doubles the stream FPS. */
+        bool converted = frame2jpg(frame, 70, &jpg_buf, &jpg_len);
 
         xSemaphoreTake(camera_lock, pdMS_TO_TICKS(2000));
         esp_camera_fb_return(frame);
@@ -306,7 +310,9 @@ static esp_err_t stream_handler(httpd_req_t *req)
             ESP_LOGI(TAG, "Stream client disconnected: %s", esp_err_to_name(error));
             break;
         }
-        vTaskDelay(pdMS_TO_TICKS(30));
+        /* No artificial delay: esp_camera_fb_get() already blocks until a
+         * fresh frame arrives, and software JPEG conversion is the real
+         * cost. An extra 30ms per frame was pure waste (~20% of frame time). */
     }
 
     oled_set_net("WAIT CLIENT");

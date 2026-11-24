@@ -5,7 +5,6 @@ to disk; the NVS image is built in a temporary directory and deleted right
 after flashing. The firmware itself contains no credentials.
 """
 import csv
-import getpass
 import os
 import subprocess
 import sys
@@ -33,7 +32,7 @@ print("Credentials are used for this flash only - nothing is saved to disk.")
 print()
 
 ssid = input("WiFi SSID: ").strip()
-password = getpass.getpass("WiFi password (hidden): ").strip()
+password = input("WiFi password: ").strip()
 
 if not ssid or not password:
     print("ERROR: SSID and password must not be empty.")

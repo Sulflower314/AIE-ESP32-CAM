@@ -86,7 +86,9 @@ def main():
             else:
                 last_reply = b""
 
-            label = REPLY_TEXT.get(last_reply, "SCANNING..." if face else "NO FACE")
+            face_ok = face is not None and len(face) > 0
+            label = REPLY_TEXT.get(last_reply,
+                                   "SCANNING..." if face_ok else "NO FACE")
             color = ((0, 200, 0) if last_reply == b"A" else
                      (0, 0, 220) if last_reply in (b"D", b"U") else (255, 255, 0))
             cv2.putText(frame, label, (10, 30),

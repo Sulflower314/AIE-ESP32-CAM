@@ -1,0 +1,41 @@
+"""YuNet face detection and normalized 128-dimensional SFace embeddings."""
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+MODELS = Path(__file__).with_name("models")
+EMBEDDING_SIZE = 128
+
+
+def make_detector(score_threshold):
+    return cv2.FaceDetectorYN.create(
+        str(MODELS / "face_detection_yunet_2023mar.onnx"), "", (320, 240),
+        score_threshold=score_threshold, nms_threshold=0.3, top_k=5000,
+    )
+
+
+def make_recognizer():
+    return cv2.FaceRecognizerSF.create(str(MODELS / "face_recognition_sface_2021dec.onnx"), "")
+
+
+def detect_faces(detector, image):
+    height, width = image.shape[:2]
+    if detector.getInputSize() != (width, height):
+        detector.setInputSize((width, height))
+    _, faces = detector.detect(image)
+    return faces
+
+
+def normalize_embedding(vector):
+    embedding = np.asarray(vector, dtype=np.float32).reshape(-1).copy()
+    magnitude = np.linalg.norm(embedding)
+    if embedding.size != EMBEDDING_SIZE or not np.isfinite(magnitude) or magnitude == 0:
+        raise ValueError("Invalid SFace embedding")
+    return embedding / magnitude
+
+
+def extract_embedding(recognizer, image, face):
+    aligned = recognizer.alignCrop(image, face)
+    return normalize_embedding(recognizer.feature(aligned))

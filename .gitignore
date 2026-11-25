@@ -1,31 +1,12 @@
-# ESP-IDF build output and generated config
-**/build/
-**/sdkconfig
-**/sdkconfig.old
-**/managed_components/
-
-# WiFi credentials are asked at flash time - never stored in any file
-**/wifi_credentials.csv
-**/wifi_config.h
-**/firmware/wifi_nvs.bin
-
-# Face feature database (identity data - local only, never commit)
-**/faces.json
-
-# Prebuilt app firmware - keep local only
-**/firmware/camera_stream.bin
-
-# Local working data (WorkBuddy memory, serial captures, scratch files)
-.workbuddy/
-
-# Python
+.build/
+.venv/
+.runtime/
 __pycache__/
 *.py[cod]
-.venv/
-venv/
-
-# Editor / OS
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
+**/firmware/build/
+**/firmware/sdkconfig
+**/firmware/sdkconfig.old
+**/firmware/managed_components/
+**/data/*.json
+**/data/*.lock
+**/data/tmp*

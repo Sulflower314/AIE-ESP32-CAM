@@ -10,15 +10,23 @@ EMBEDDING_SIZE = 128
 MATCH_THRESHOLD = 0.25
 
 
+def _model_arguments(filename):
+    path = MODELS / filename
+    if str(path).isascii():
+        return str(path), ""
+    # OpenCV's Windows filename loader cannot open some Unicode paths.
+    return "onnx", path.read_bytes(), b""
+
+
 def make_detector(score_threshold):
     return cv2.FaceDetectorYN.create(
-        str(MODELS / "face_detection_yunet_2023mar.onnx"), "", (320, 240),
+        *_model_arguments("face_detection_yunet_2023mar.onnx"), (320, 240),
         score_threshold=score_threshold, nms_threshold=0.3, top_k=5000,
     )
 
 
 def make_recognizer():
-    return cv2.FaceRecognizerSF.create(str(MODELS / "face_recognition_sface_2021dec.onnx"), "")
+    return cv2.FaceRecognizerSF.create(*_model_arguments("face_recognition_sface_2021dec.onnx"))
 
 
 def detect_faces(detector, image):

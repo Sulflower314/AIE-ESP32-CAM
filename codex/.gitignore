@@ -1,0 +1,12 @@
+.build/
+.venv/
+.runtime/
+__pycache__/
+*.py[cod]
+**/firmware/build/
+**/firmware/sdkconfig
+**/firmware/sdkconfig.old
+**/firmware/managed_components/
+**/data/*.json
+**/data/*.lock
+**/data/tmp*

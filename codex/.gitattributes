@@ -1,0 +1,5 @@
+# The firmware manifests are included in SHA256SUMS.txt.
+flasher_args.json -text
+flash_args -text
+
+*.bat text eol=crlf

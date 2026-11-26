@@ -19,7 +19,7 @@ IDF_PYTHON = Path("C:/Espressif/tools/python/v6.1.1/venv/Scripts/python.exe")
 
 
 ARCHIVE = ROOT / "reference/legacy-level3/flash_args"
-LEVEL4_COLOR = ROOT / "reference/legacy-level4/flasher_args.json"
+LEVEL4_EXPERIMENT = ROOT / "reference/experimental-level4/flasher_args.json"
 ORIGINAL = ROOT.parent / "wkbd/ESP32-CAM-Codex/camera_stream/firmware/flash_args"
 
 

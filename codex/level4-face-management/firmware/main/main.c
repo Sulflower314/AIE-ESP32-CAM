@@ -422,7 +422,7 @@ void app_main(void)
     ESP_ERROR_CHECK(oled_init());
     init_buttons();
     oled_set_line(0, "LEVEL 4 STARTING");
-    if (board_camera_init_grayscale() != ESP_OK) {
+    if (board_camera_init() != ESP_OK) {
         oled_set_line(0, "CAMERA FAILED");
         return;
     }

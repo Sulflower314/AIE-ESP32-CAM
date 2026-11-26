@@ -16,7 +16,7 @@ if not exist "%AIE_PYTHON%" (
     exit /b 1
 )
 
-echo Level 4 face management firmware
+echo Level 4 final color firmware
 echo For download mode, connect CH340 TXD to U0R in place of the right button.
 echo Short IO0 to GND and power on or reset the ESP32-CAM.
 echo.

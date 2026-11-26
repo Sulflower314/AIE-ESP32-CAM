@@ -75,14 +75,14 @@ EN = {
     "摄像头预览": "Camera preview", "写入流程": "Flash workflow", "01   配置设备": "01   Configure",
     "02   核对并写入": "02   Review and flash", "设备与固件": "Device setup",
     "二档 · 人脸检测": "Level 2 · Detection", "三档 · 身份门禁": "Level 3 · Access",
-    "四档 · 现场身份管理": "Level 4 · On-device access",
-    "四档 · 彩色回退": "Level 4 · Color rollback",
+    "四档 · 彩色最终版": "Level 4 · Final color release",
+    "四档 · 灰度实验版": "Level 4 · Grayscale experiment",
     "检测到人脸时开门，人员离开后关门。": "Opens when a face appears and closes when the person leaves.",
     "电脑比对本机名单，仅对授权用户开门。": "Matches against the PC registry and admits authorized users.",
-    "彩色回退版。使用原来的 RGB565 采集和 MJPEG 传输，可用来对照新版的无画面问题。电脑比对人脸，板上保存名单。":
-        "Color rollback release. Uses the earlier RGB565 capture and MJPEG stream for comparison if the newer release shows no video. The PC matches faces and the board stores the registry.",
-    "黑白预览，减少板端 JPEG 编码量。控制台显示实时帧率，断流后自动重连。用 OLED 菜单管理人员，电脑负责人脸比对。":
-        "Black-and-white video reduces JPEG encoding work on the board. The updated console shows the frame rate and reconnects automatically. Manage users on the OLED and match faces on the PC.",
+    "四档最终版。RGB565 彩色预览，电脑负责人脸比对，板上 OLED 菜单管理人员并保存名单。":
+        "Final Level 4 release with RGB565 color video. Match faces on the PC and manage and save users with the board OLED menu.",
+    "灰度实验版。使用黑白预览降低编码开销，在当前开发板上出现过无画面。正式使用请选择彩色 v1.1.0。":
+        "Experimental grayscale video reduces encoding work. This board has shown no video with this build. Choose color v1.1.0 for regular use.",
     "保留的三档原版固件，可用于回退。": "Archived original Level 3 firmware for rollback.",
     "固件": "Firmware", "刷新串口": "Refresh", "串口": "USB port", "未发现串口": "No ports found",
     "选择串口": "Choose a port", "保留板上现有 Wi-Fi 配置": "Keep current Wi-Fi",

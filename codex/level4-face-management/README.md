@@ -4,18 +4,18 @@
 
 板上可保存 8 名用户，编号为 U01 至 U08。人脸特征和权限保存在独立 NVS 分区。PC 首次连接或发现板子重启时读取一次用户库，登记、权限修改和删除也各在写入成功后同步一次。PC 将用户库缓存于内存，断线后可补同步。两端在受信任的本地网络联调。
 
-四档 v1.2.0 使用 GC2145 的亮度数据生成灰度画面。控制台右上角显示收到的实际视频帧率。旧版登记的用户仍可尝试识别，若因原画面偏色导致匹配失败，可用新版画面重新登记。
+四档最终版为 **彩色 v1.1.0**，使用 GC2145 的 RGB565 采集和 MJPEG 视频。控制台右上角显示收到的实际视频帧率。
 
 ## 烧录和运行
 
-1. 双击 [Start Console.bat](../Start%20Console.bat)，在 **固件烧录** 中选 **四档 · 现场身份管理 · v1.2.0**，在 **核对写入配置** 核对版本说明和串口。按界面提示断电后从 U0R 拔下右键，接上 CH340 的 TXD，短接 IO0 和 GND 后上电，再开始烧录。
+1. 双击 [Start Console.bat](../Start%20Console.bat)，在 **固件烧录** 中选 **四档 · 彩色最终版 · v1.1.0**，在 **核对写入配置** 核对版本说明和串口。按界面提示断电后从 U0R 拔下右键，接上 CH340 的 TXD，短接 IO0 和 GND 后上电，再开始烧录。
 2. 烧完断电，拔下 IO0 短接线和接到 U0R 的 TXD，接回右键。再上电，屏幕应显示 `LEVEL 4 FACE ACCESS` 和 IP。新版固件和电脑脚本配套使用。
 3. 让电脑和板子连同一网络。使用板载热点时，电脑连 `AIE-ESP32-CAM`，密码为 `12345678`，板子 IP 为 `192.168.4.1`。在控制台的 **设备连接** 填入 OLED 上的 IP，点 **测试连接**。四档连接测试会检查视频和板端控制是否都能连接。
 4. 在 **实时运行** 选 **现场管理**，开启系统总开关。板上登记时，画面会显示取景框和采集进度。**人员管理** 可查看同步后的编号和通行权限。开始前先关闭浏览器视频页和其他正在读流的窗口。
 
 也可以单独使用 [Flash Level 4.bat](../Flash%20Level%204.bat) 烧录，或使用 [Run Level 4.bat](../Run%20Level%204.bat) 打开独立预览。
 
-网页能打开但灰度版始终没有画面时，可在 **固件烧录** 选择 **四档 · 彩色回退 · v1.1.0**。它使用早期的 RGB565 采集和 MJPEG 传输，仍配合控制台的 **现场管理** 模式。[回退包说明](../reference/legacy-level4/README.md)
+灰度 v1.2.0 在本次实机测试中出现过网页可打开但不出图的情况，作为实验包归档。[灰度实验包](../reference/experimental-level4/README.md)
 
 ## 菜单和实机验收
 
@@ -34,6 +34,6 @@
 在 ESP-IDF 6.1.1 PowerShell 中运行。
 
 ```powershell
-idf.py -C level4-face-management/firmware -D PROJECT_VER=1.2.0 build
+idf.py -C level4-face-management/firmware -D PROJECT_VER=1.1.0 build
 .\.venv\Scripts\python.exe -m tools.flash --package level4-face-management/firmware/build/flasher_args.json --check
 ```

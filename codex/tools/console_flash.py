@@ -110,7 +110,8 @@ class FlashPage(QScrollArea):
         if LEVEL4_EXPERIMENT.is_file():
             self.firmware_options.append((versioned_title(msg("四档 · 灰度实验版"), "1.2.0"), LEVEL4_EXPERIMENT))
             self.release_notes[LEVEL4_EXPERIMENT] = LEVEL4_RELEASE_NOTES["1.2.0"]
-        self.firmware_options.append((msg("三档 · 原版 1.0"), ARCHIVE))
+        if ARCHIVE.is_file():
+            self.firmware_options.append((msg("三档 · 原版 1.0"), ARCHIVE))
         if ORIGINAL.is_file():
             self.firmware_options.append((msg("原 BAT 配套固件（wkbd）"), ORIGINAL))
         level = settings.value("board/level", 3, type=int)

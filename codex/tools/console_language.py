@@ -76,7 +76,6 @@ EN = {
     "摄像头预览": "Camera preview", "写入流程": "Flash workflow", "01   配置设备": "01   Configure",
     "02   核对并写入": "02   Review and flash", "设备与固件": "Device setup",
     "二档 · 人脸检测": "Level 2 · Detection", "三档 · 身份门禁": "Level 3 · Access",
-    "四档 · 彩色最终版": "Level 4 · Final color release",
     "四档 · 彩色版": "Level 4 · Color",
     "四档 · 彩色归档版": "Level 4 · Archived color release",
     "四档 · 灰度实验版": "Level 4 · Grayscale experiment",
@@ -86,8 +85,8 @@ EN = {
         "Final Level 4 release with RGB565 color video. Match faces on the PC and manage and save users with the board OLED menu.",
     "彩色版。管理结果页按中键恢复刷脸，按右键继续管理。":
         "Color release. From a management result, press the middle button to resume recognition or the right button to manage users.",
-    "灰度实验版。使用黑白预览降低编码开销，在当前开发板上出现过无画面。正式使用请选择彩色 v1.1.0。":
-        "Experimental grayscale video reduces encoding work. This board has shown no video with this build. Choose color v1.1.0 for regular use.",
+    "灰度实验版。使用黑白预览降低编码开销，在当前开发板上出现过无画面。日常使用请选当前彩色版。":
+        "Experimental grayscale video reduces encoding work. This board has shown no video with this build. Choose the current color release for regular use.",
     "保留的三档原版固件，可用于回退。": "Archived original Level 3 firmware for rollback.",
     "固件": "Firmware", "刷新串口": "Refresh", "串口": "USB port", "未发现串口": "No ports found",
     "选择串口": "Choose a port", "保留板上现有 Wi-Fi 配置": "Keep current Wi-Fi",

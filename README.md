@@ -25,4 +25,4 @@
 
 预编译固件对应经典 ESP32-CAM（目标芯片 `esp32`）、GC2145 摄像头、SSD1306 OLED、舵机和三颗按键。舵机单独供电并与开发板共地。[四档接线图](codex/reference/level4-single-side-wiring.png)
 
-当前控制台、固件源码与编译说明位于 `codex/`。早期的摄像头、OLED 和舵机调试资料位于 `ESP32-CAM-Codex/`。[当前项目说明](codex/README.md) · [早期工程](ESP32-CAM-Codex/README.md) · [官方赛题](codex/reference/contest-brief.pdf)
+当前控制台、固件源码与编译说明位于 `codex/`。早期的摄像头、OLED 和舵机工程保存在三档标签中，四档按键诊断工程保存在定版提交中。[当前项目说明](codex/README.md) · [早期工程](https://github.com/Sulflower314/AIE-ESP32-CAM/tree/level3-1.0/ESP32-CAM-Codex) · [菜单诊断源码与镜像](https://github.com/Sulflower314/AIE-ESP32-CAM/tree/88b025c5fb003f469293e444889757a61f156a61/codex/level4-menu-test) · [官方赛题](codex/reference/contest-brief.pdf)

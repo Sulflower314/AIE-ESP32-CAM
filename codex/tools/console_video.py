@@ -27,6 +27,8 @@ ENROLL_STATES = {
     "MOVE BACK": "请稍微后退。",
     "FIT WHOLE FACE IN THE BOX": "请将整张人脸放进取景框。",
     "MOVE CLOSER": "请稍微靠近摄像头。",
+    "FACE TOO DARK": "面部偏暗，请面向光源。",
+    "FACE BLURRED": "人脸画面模糊，请保持稳定。",
     "CAPTURING - HOLD STILL": "正在采集，请保持稳定。",
     "COMPLETE": "采集完成，正在保存。",
     "HOLD STILL": "请保持人脸稳定。",

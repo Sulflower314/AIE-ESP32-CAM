@@ -17,7 +17,10 @@ from serial.tools.list_ports import comports
 
 from .console_language import bind, msg, tr
 from .console_style import InlineChoices, Segments, LineEdit, ProgressBar, Toggle, button, label, note, panel, status
-from .flash import ARCHIVE, LEVEL4_EXPERIMENT, LEVELS, ORIGINAL, ROOT, read_app_version, read_images, validate_wifi
+from .flash import (
+    ARCHIVE, LEVEL4_ARCHIVE, LEVEL4_EXPERIMENT, LEVELS, ORIGINAL, ROOT,
+    read_app_version, read_images, validate_wifi,
+)
 
 
 RELEASE_NOTES = {
@@ -26,6 +29,7 @@ RELEASE_NOTES = {
 }
 LEVEL4_RELEASE_NOTES = {
     "1.1.0": "四档最终版。RGB565 彩色预览，电脑负责人脸比对，板上 OLED 菜单管理人员并保存名单。",
+    "1.1.1": "彩色版。管理结果页按中键恢复刷脸，按右键继续管理。",
     "1.2.0": "灰度实验版。使用黑白预览降低编码开销，在当前开发板上出现过无画面。正式使用请选择彩色 v1.1.0。",
 }
 
@@ -97,7 +101,7 @@ class FlashPage(QScrollArea):
         self.firmware = InlineChoices("选择固件", "选择固件")
         self.firmware_options = []
         self.release_notes = {ARCHIVE: "保留的三档原版固件，可用于回退。"}
-        titles = {2: "二档 · 人脸检测", 3: "三档 · 身份门禁", 4: "四档 · 彩色最终版"}
+        titles = {2: "二档 · 人脸检测", 3: "三档 · 身份门禁", 4: "四档 · 彩色版"}
         for level, title in titles.items():
             directory = ROOT / LEVELS[level] / "firmware/prebuilt"
             try:
@@ -107,6 +111,9 @@ class FlashPage(QScrollArea):
                 version = None
             self.firmware_options.append((versioned_title(msg(title), version), level))
             self.release_notes[level] = RELEASE_NOTES.get(level, LEVEL4_RELEASE_NOTES.get(version))
+        if LEVEL4_ARCHIVE.is_file():
+            self.firmware_options.append((versioned_title(msg("四档 · 彩色归档版"), "1.1.0"), LEVEL4_ARCHIVE))
+            self.release_notes[LEVEL4_ARCHIVE] = LEVEL4_RELEASE_NOTES["1.1.0"]
         if LEVEL4_EXPERIMENT.is_file():
             self.firmware_options.append((versioned_title(msg("四档 · 灰度实验版"), "1.2.0"), LEVEL4_EXPERIMENT))
             self.release_notes[LEVEL4_EXPERIMENT] = LEVEL4_RELEASE_NOTES["1.2.0"]
@@ -410,7 +417,7 @@ class FlashPage(QScrollArea):
             bind(widget, explanation or "")
             widget.setVisible(bool(explanation))
         bind(self.wiring, "断电后，将 U0R 上的右键换成 CH340 的 TXD。关闭串口监视器，短接 IO0 到 GND 后上电。"
-             if self.firmware.value in (4, LEVEL4_EXPERIMENT) else "关闭串口监视器，短接 IO0 到 GND，再给开发板上电或重启。")
+             if self.firmware.value in (4, LEVEL4_ARCHIVE, LEVEL4_EXPERIMENT) else "关闭串口监视器，短接 IO0 到 GND，再给开发板上电或重启。")
         self.next_button.setEnabled(bool(self.port.value) and not self.busy and not self.video_busy)
         if self.video_busy:
             bind(self.step_help, "摄像头任务正在运行。请先停止运行或结束登记，再继续烧录。")
@@ -476,7 +483,7 @@ class FlashPage(QScrollArea):
             self.flash_level = selected
             args.append(str(selected))
         else:
-            self.flash_level = {ARCHIVE: 3, ORIGINAL: 3, LEVEL4_EXPERIMENT: 4}.get(selected)
+            self.flash_level = {ARCHIVE: 3, ORIGINAL: 3, LEVEL4_ARCHIVE: 4, LEVEL4_EXPERIMENT: 4}.get(selected)
             args.extend(["--package", str(selected)])
         if mode:
             args.append("--wifi-stdin" if mode == 1 else "--use-ap")

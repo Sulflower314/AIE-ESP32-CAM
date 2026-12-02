@@ -31,6 +31,8 @@ OUTCOMES = {
     "FACE PRESENT": ("检测到人脸", "good"),
     "NO FACE": ("无人入镜", ""),
     "SCANNING": ("正在分析", ""),
+    "RECOGNIZING": ("正在识别", "wait"),
+    "ONE FACE AT A TIME": ("请逐人通行", "wait"),
     "WAITING FOR LEVEL 4 BOARD": ("等待四档控制", "wait"),
     "SYNCING USERS": ("正在同步板载名单", "wait"),
     "OLED MENU": ("OLED 菜单已打开", ""),

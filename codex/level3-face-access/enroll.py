@@ -1,5 +1,6 @@
 """Enroll a user from eight fresh frames in the live camera guide."""
 
+import cv2
 import numpy as np
 
 from shared.pc.face_models import detect_faces, extract_embedding, make_detector, make_recognizer
@@ -12,6 +13,9 @@ GUIDE_PADDING_RATIO = 0.025
 HOLD_SEC = 1.0
 SAMPLE_INTERVAL_SEC = 0.20
 MAX_FRAME_GAP_SEC = 0.75
+QUALITY_MAX_SIDE = 48
+MIN_FACE_HIGHLIGHT = 28
+MIN_LAPLACIAN_VARIANCE = 12.0
 
 
 def face_in_guide(faces, image_shape):
@@ -35,6 +39,33 @@ def face_in_guide(faces, image_shape):
     if face_width < MIN_FACE_WIDTH:
         return None, "MOVE CLOSER"
     return face, ""
+
+
+def face_quality_hint(image, face):
+    """Check exposure and detail inside a detected face before Level 4 enrollment."""
+    if image is None or face is None or len(face) < 4 or not np.isfinite(face[:4]).all():
+        return "FACE BLURRED"
+    height, width = image.shape[:2]
+    x, y, w, h = map(float, face[:4])
+    # Leave out the box edges: a sharp, bright background can hide a poor face crop.
+    left = max(0, round(x + 0.10 * w))
+    top = max(0, round(y + 0.10 * h))
+    right = min(width, round(x + 0.90 * w))
+    bottom = min(height, round(y + 0.90 * h))
+    if min(right - left, bottom - top) < 8:
+        return "FACE BLURRED"
+    crop = image[top:bottom, left:right]
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    scale = QUALITY_MAX_SIDE / max(gray.shape)
+    if scale < 1:
+        size = (max(1, round(gray.shape[1] * scale)), max(1, round(gray.shape[0] * scale)))
+        gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+    # Require near-black upper tones, rather than judging exposure by mean skin brightness.
+    if np.count_nonzero(gray >= MIN_FACE_HIGHLIGHT) < gray.size * 0.10:
+        return "FACE TOO DARK"
+    if cv2.Laplacian(gray, cv2.CV_32F).var() < MIN_LAPLACIAN_VARIANCE:
+        return "FACE BLURRED"
+    return ""
 
 
 def steady_position(face, reference):

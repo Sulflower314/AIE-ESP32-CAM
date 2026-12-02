@@ -227,7 +227,7 @@ static void handle_button(gate_t *gate, button_id_t button, int64_t now)
         break;
     case RESULT:
         if (button == OK) {
-            change_screen(gate, MENU);
+            change_screen(gate, HOME);
         }
         break;
     case ENROLL:
@@ -305,7 +305,7 @@ static void draw(const gate_t *gate, int64_t now)
         break;
     case RESULT:
         title = gate->message;
-        hint = "M OK R BACK";
+        hint = "M SCAN  R MENU";
         break;
     }
     board_wifi_get_ip(ip, sizeof(ip));

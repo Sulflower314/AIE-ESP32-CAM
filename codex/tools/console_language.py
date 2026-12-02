@@ -59,6 +59,7 @@ EN = {
     "人脸库为空，可以登记第一位人员。": "No one is enrolled yet.", "无法读取人脸库。{}": "Could not read the registry. {}",
     "允许通行": "Allowed", "禁止通行": "Denied", "未登记": "Unregistered", "检测到人脸": "Face present",
     "无人入镜": "No face", "正在分析": "Analyzing", "{}的通行权限": "Access for {}",
+    "正在识别": "Recognizing", "请逐人通行": "One person at a time",
     "已登记 {} / {} 人 · 三档门禁": "{} / {} enrolled · Level 3", "操作失败。{}": "Operation failed. {}",
     "权限保存失败。{}": "Could not save access. {}", "已更新「{}」的通行权限。": "Updated access for {}.",
     "确认删除": "Confirm removal", "取消": "Cancel", "删除「{}」的人脸和通行权限？": "Remove the face and permissions for {}?",
@@ -76,11 +77,15 @@ EN = {
     "02   核对并写入": "02   Review and flash", "设备与固件": "Device setup",
     "二档 · 人脸检测": "Level 2 · Detection", "三档 · 身份门禁": "Level 3 · Access",
     "四档 · 彩色最终版": "Level 4 · Final color release",
+    "四档 · 彩色版": "Level 4 · Color",
+    "四档 · 彩色归档版": "Level 4 · Archived color release",
     "四档 · 灰度实验版": "Level 4 · Grayscale experiment",
     "检测到人脸时开门，人员离开后关门。": "Opens when a face appears and closes when the person leaves.",
     "电脑比对本机名单，仅对授权用户开门。": "Matches against the PC registry and admits authorized users.",
     "四档最终版。RGB565 彩色预览，电脑负责人脸比对，板上 OLED 菜单管理人员并保存名单。":
         "Final Level 4 release with RGB565 color video. Match faces on the PC and manage and save users with the board OLED menu.",
+    "彩色版。管理结果页按中键恢复刷脸，按右键继续管理。":
+        "Color release. From a management result, press the middle button to resume recognition or the right button to manage users.",
     "灰度实验版。使用黑白预览降低编码开销，在当前开发板上出现过无画面。正式使用请选择彩色 v1.1.0。":
         "Experimental grayscale video reduces encoding work. This board has shown no video with this build. Choose color v1.1.0 for regular use.",
     "保留的三档原版固件，可用于回退。": "Archived original Level 3 firmware for rollback.",
@@ -125,6 +130,8 @@ EN = {
     "等待摄像头画面": "Waiting for video", "视频连接中断 · 正在重连": "Video lost · reconnecting",
     "画面超时 · 等待恢复": "Video paused · waiting", "请将人脸移入取景框。": "Center your face in the guide.",
     "请让画面中只留一张人脸。": "Only one face should be in view.", "请稍微后退。": "Move back slightly.",
+    "面部偏暗，请面向光源。": "Your face is too dark. Turn toward the light.",
+    "人脸画面模糊，请保持稳定。": "Your face looks blurred. Hold still.",
     "请将整张人脸放进取景框。": "Fit your whole face inside the guide.", "请稍微靠近摄像头。": "Move closer.",
     "正在采集，请保持稳定。": "Capturing. Hold still.", "采集完成，正在保存。": "Capture complete. Saving…",
     "请保持人脸稳定。": "Hold your face steady.", "等待开发板保存。": "Waiting for the board to save.",

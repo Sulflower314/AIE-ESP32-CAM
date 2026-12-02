@@ -73,6 +73,56 @@ class BoardLink:
         self.send(HEADER.pack(tag, state.epoch) + payload)
 
 
+class RecognitionReports:
+    def __init__(self):
+        self.user_id = None
+        self.last_check = self.last_report = float("-inf")
+        self.result_started = self.clear_started = None
+
+    def no_face(self, now, state, *, force_clear=False):
+        if self.clear_started is None and (self.user_id is not None or state.face_status or force_clear):
+            self.clear_started = now
+            self.last_report = float("-inf")
+        self.user_id = self.result_started = None
+        self.last_check = float("-inf")
+
+    def observe_board(self, link, state):
+        if self.clear_started is not None and link.last_reply > self.clear_started and state.face_status == 0:
+            self.clear_started = None
+
+    def send_clear_if_due(self, now, link, state):
+        if self.clear_started is not None and now - self.last_report >= KEEPALIVE_SECONDS:
+            link.report(b"L4N2", state)
+            self.last_report = now
+
+    def confirmed(self, link, state):
+        if self.result_started is None or link.last_reply <= self.result_started:
+            return False
+        if self.user_id == 0:
+            return state.face_status == 1
+        return state.face_status in (2, 3) and state.user_id == self.user_id
+
+    def single_face(self, now, link, state, feature, templates):
+        # Wait for the board to forget the previous visitor before reporting a new one.
+        if self.clear_started is not None:
+            return
+        if feature is not None:
+            user_id = match_user(feature, templates)
+            if self.user_id != user_id:
+                self.result_started = now
+            self.user_id = user_id
+            self.last_check = now
+            link.report(b"L4R2", state, bytes((self.user_id,)))
+        elif self.user_id is not None and now - self.last_report >= KEEPALIVE_SECONDS:
+            if not self.confirmed(link, state):
+                self.last_check = float("-inf")
+                return
+            link.report(b"L4K2", state)
+        else:
+            return
+        self.last_report = now
+
+
 def probe_board(host):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
         peer.connect((host, CONTROL_PORT))
@@ -95,6 +145,8 @@ def preview_state(state, ready, guidance):
         return "OLED MENU", "", None
     if state.mode == CAPTURE:
         return guidance or "CENTER YOUR FACE", "", enroll.GUIDE
+    if guidance:
+        return guidance, "", None
     outcome = ("NO FACE", "UNREGISTERED", "REGISTERED / NO ACCESS", "AUTHORIZED")[state.face_status]
     name = f"U{state.user_id:02d}" if state.face_status in (2, 3) else ""
     return outcome, name, None
@@ -143,17 +195,20 @@ def run(host, url, preview, on_registry=None):
         faces = detect_faces(detector, image)
         if mode == CAPTURE:
             face, guidance = enroll.face_in_guide(faces, image.shape)
+            if face is not None and sample_due:
+                guidance = enroll.face_quality_hint(image, face)
+        elif faces is not None and len(faces) > 1:
+            face, guidance = None, "ONE FACE AT A TIME"
         else:
             face = faces[0] if faces is not None and len(faces) and faces[0, 2] >= level3.MIN_FACE_WIDTH else None
-            guidance = ""
-        feature = extract_embedding(recognizer, image, face) if face is not None and sample_due else None
+            guidance = "" if face is not None else "NO FACE"
+        feature = extract_embedding(recognizer, image, face) if face is not None and sample_due and not guidance else None
         return session, face, guidance, feature
 
     session = None
     state = frame = face = enrollment_report = None
     guidance = ""
-    face_visible = False
-    last_check = last_report = float("-inf")
+    reports = RecognitionReports()
     next_inference = session_started = repeat_enrollment_at = 0.0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
         peer.connect((host, CONTROL_PORT))
@@ -174,15 +229,17 @@ def run(host, url, preview, on_registry=None):
                     ) else None
                     if current != session:
                         # Do not carry over samples or queued results across menu transitions or stream reconnects.
-                        if state and state.mode == RECOGNIZE and fresh is None:
-                            link.report(b"L4N2", state)
+                        if session is None or current is None or session[:2] != current[:2]:
+                            reports = RecognitionReports()
+                        if state and state.mode == RECOGNIZE:
+                            reports.no_face(now, state, force_clear=fresh is None)
                         session = current
                         session_started = now
                         capture.reset()
                         frame = face = enrollment_report = None
-                        guidance = "CENTER YOUR FACE" if state and state.mode == CAPTURE else ""
-                        face_visible = False
-                        last_check = last_report = float("-inf")
+                        guidance = "CENTER YOUR FACE" if state and state.mode == CAPTURE else "NO FACE"
+                    if state and state.mode == RECOGNIZE:
+                        reports.observe_board(link, state)
                     result = inference.poll(fresh)
                     if (result is not None and session is not None and result[1][0] == session
                             and result[0].received_at >= session_started):
@@ -199,19 +256,12 @@ def run(host, url, preview, on_registry=None):
                             elif not guidance:
                                 guidance = "CAPTURING - HOLD STILL" if capture.remaining == 0 else "HOLD STILL"
                         elif face is None:
-                            if face_visible:
-                                link.report(b"L4N2", state)
-                            face_visible = False
-                            last_check = last_report = float("-inf")
+                            reports.no_face(now, state)
                         else:
-                            face_visible = True
-                            if feature is not None:
-                                user_id = match_user(feature, templates)
-                                link.report(b"L4R2", state, bytes((user_id,)))
-                                last_check = last_report = now
-                            elif now - last_report >= KEEPALIVE_SECONDS:
-                                link.report(b"L4K2", state)
-                                last_report = now
+                            reports.single_face(now, link, state, feature, templates)
+
+                    if state and state.mode == RECOGNIZE:
+                        reports.send_clear_if_due(now, link, state)
 
                     if enrollment_report is not None:
                         if now >= repeat_enrollment_at:
@@ -220,18 +270,23 @@ def run(host, url, preview, on_registry=None):
                             repeat_enrollment_at = now + QUERY_INTERVAL
                         guidance = "WAITING FOR BOARD TO SAVE"
                     elif session is not None and fresh and fresh.received_at >= session_started and now >= next_inference:
-                        sample_due = (now - last_check >= level3.RECHECK_SECONDS if state.mode == RECOGNIZE
+                        sample_due = (now - reports.last_check >= level3.RECHECK_SECONDS if state.mode == RECOGNIZE
                                       else capture.can_sample(fresh.received_at))
                         inference.submit(fresh, session=session, sample_due=sample_due)
                         next_inference = now + INFERENCE_INTERVAL
 
-                    display, name, guide = preview_state(state, templates is not None, guidance)
+                    hint = guidance
+                    if state and state.mode == RECOGNIZE and face is not None and not reports.confirmed(link, state):
+                        hint = "RECOGNIZING"
+                    display, name, guide = preview_state(state, templates is not None, hint)
                     if not preview(snapshot, display, frame, face, name=name, guide=guide,
                                    count=len(capture.features)):
                         break
             finally:
                 if state and state.mode == RECOGNIZE:
-                    link.report(b"L4N2", state)
+                    now = monotonic()
+                    reports.no_face(now, state)
+                    reports.send_clear_if_due(now, link, state)
 
 
 def main():

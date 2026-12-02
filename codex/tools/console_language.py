@@ -99,7 +99,7 @@ EN = {
     "断电后，将 U0R 上的右键换成 CH340 的 TXD。关闭串口监视器，短接 IO0 到 GND 后上电。": "With power off, replace the right button on U0R with CH340 TXD. Close serial monitors, connect IO0 to GND, then power on.",
     "返回配置": "Back", "开始烧录": "Flash firmware", "查看日志": "Show log", "收起日志": "Hide log",
     "选择固件": "Select firmware", "三档 · 原版 1.0": "Level 3 · Original 1.0",
-    "原 BAT 配套固件（wkbd）": "Original BAT firmware (wkbd)", "选择本地固件包": "Choose local firmware",
+    "选择本地固件包": "Choose local firmware",
     "固件包读取失败：{}": "Could not read firmware package: {}",
     "选择固件、USB 串口和板上的网络配置。": "Choose firmware, USB port and network settings.",
     "确认右侧配置和接线后，点击开始烧录。": "Check the settings and wiring, then start flashing.",

@@ -18,8 +18,8 @@ from serial.tools.list_ports import comports
 from .console_language import bind, msg, tr
 from .console_style import InlineChoices, Segments, LineEdit, ProgressBar, Toggle, button, label, note, panel, status
 from .flash import (
-    ARCHIVE, LEVEL4_ARCHIVE, LEVEL4_EXPERIMENT, LEVELS, ORIGINAL, ROOT,
-    read_app_version, read_images, validate_wifi,
+    ARCHIVE, LEVEL4_ARCHIVE, LEVEL4_EXPERIMENT, LEVELS, ROOT,
+    imported_firmware_level, read_app_version, read_images, validate_wifi,
 )
 
 
@@ -119,8 +119,6 @@ class FlashPage(QScrollArea):
             self.release_notes[LEVEL4_EXPERIMENT] = LEVEL4_RELEASE_NOTES["1.2.0"]
         if ARCHIVE.is_file():
             self.firmware_options.append((msg("三档 · 原版 1.0"), ARCHIVE))
-        if ORIGINAL.is_file():
-            self.firmware_options.append((msg("原 BAT 配套固件（wkbd）"), ORIGINAL))
         level = settings.value("board/level", 3, type=int)
         self.firmware.replace_options(self.firmware_options, level if level in (2, 3, 4) else 3)
         self.firmware.changed.connect(self.update_controls)
@@ -483,7 +481,15 @@ class FlashPage(QScrollArea):
             self.flash_level = selected
             args.append(str(selected))
         else:
-            self.flash_level = {ARCHIVE: 3, ORIGINAL: 3, LEVEL4_ARCHIVE: 4, LEVEL4_EXPERIMENT: 4}.get(selected)
+            self.flash_level = {ARCHIVE: 3, LEVEL4_ARCHIVE: 4, LEVEL4_EXPERIMENT: 4}.get(selected)
+            if self.flash_level is None:
+                try:
+                    self.flash_level = imported_firmware_level(selected)
+                except (IndexError, KeyError, TypeError, OSError, ValueError) as error:
+                    self.pending_credentials = b""
+                    status(self.stage, msg("固件包读取失败：{}", str(error)), "bad")
+                    self.stage.show()
+                    return
             args.extend(["--package", str(selected)])
         if mode:
             args.append("--wifi-stdin" if mode == 1 else "--use-ap")

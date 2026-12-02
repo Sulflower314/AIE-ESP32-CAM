@@ -3,7 +3,7 @@
 import argparse
 from contextlib import ExitStack
 import csv
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -21,7 +21,11 @@ IDF_PYTHON = Path("C:/Espressif/tools/python/v6.1.1/venv/Scripts/python.exe")
 ARCHIVE = ROOT / "reference/legacy-level3/flash_args"
 LEVEL4_ARCHIVE = ROOT / "reference/legacy-level4/flasher_args.json"
 LEVEL4_EXPERIMENT = ROOT / "reference/experimental-level4/flasher_args.json"
-ORIGINAL = ROOT.parent / "wkbd/ESP32-CAM-Codex/camera_stream/firmware/flash_args"
+# Application images from the original BAT package and the level3-1.0 release.
+LEGACY_LEVEL3_DIGESTS = {
+    "54590f17ab40cf208d4370196aae680e574085cef538f51b6b82bd924cbc69c3",
+    "ddade24a0b0fe5904995c088c2fa8007d96a5ed37c43ce229ad5f438e035975c",
+}
 
 
 def read_app_version(image):
@@ -99,6 +103,14 @@ def validate_wifi(ssid, password):
         raise ValueError("热点名称需为 1–32 字节。")
     if "\0" in password or (password and not 8 <= len(password.encode("utf-8")) <= 63):
         raise ValueError("热点密码需为 8–63 字节。开放网络可留空。")
+
+
+def imported_firmware_level(manifest):
+    config, images = read_images(manifest.parent, False, manifest.name)
+    with images[config["app"]["offset"]].open("rb") as image:
+        if file_digest(image, "sha256").hexdigest() in LEGACY_LEVEL3_DIGESTS:
+            return 3
+    return None
 
 
 def wifi_partition(partition_table):

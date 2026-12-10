@@ -25,7 +25,6 @@ enum {
     CONTROL_PORT = 8889,
     PC_TIMEOUT_US = 1500000,
     FACE_TIMEOUT_US = 1500000,
-    OPEN_TIME_US = 2000000,
     ENROLL_TIMEOUT_US = 30000000,
     DISPLAY_INTERVAL_US = 150000,
     HEADER_SIZE = 8,
@@ -56,7 +55,7 @@ typedef struct {
     face_status_t face;
     int64_t pc_deadline;
     int64_t face_deadline;
-    int64_t open_until;
+    bool door_open;
     int64_t enroll_deadline;
     const char *message;
 } gate_t;
@@ -105,17 +104,18 @@ static button_id_t read_button(void)
     return pressed;
 }
 
-static void close_door(gate_t *gate)
+static void set_door(gate_t *gate, bool open)
 {
-    if (gate->open_until) {
-        servo_set_open(false);
-        gate->open_until = 0;
+    if (gate->door_open != open)
+    {
+        servo_set_open(open);
+        gate->door_open = open;
     }
 }
 
 static void forget_face(gate_t *gate)
 {
-    close_door(gate);
+    set_door(gate, false);
     gate->active_user = 0;
     gate->face = NO_FACE;
     gate->face_deadline = 0;
@@ -256,7 +256,7 @@ static void draw(const gate_t *gate, int64_t now)
                      gate->face == AUTHORIZED ? "AUTHORIZED" : "DENIED");
             first = user;
         }
-        second = gate->open_until ? "DOOR OPEN" : "DOOR CLOSED";
+        second = gate->door_open ? "DOOR OPEN" : "DOOR CLOSED";
         break;
     case MENU:
         title = "USER MANAGEMENT";
@@ -336,13 +336,7 @@ static void recognize(gate_t *gate, unsigned id, int64_t now)
         id = 0;
     }
     bool authorized = user_allowed(id);
-    if (!authorized || id != gate->active_user) {
-        close_door(gate);
-        if (authorized) {
-            servo_set_open(true);
-            gate->open_until = now + OPEN_TIME_US;
-        }
-    }
+    set_door(gate, authorized);
     gate->active_user = id;
     gate->face = authorized ? AUTHORIZED : id ? DENIED : UNKNOWN;
     gate->face_deadline = now + FACE_TIMEOUT_US;
@@ -443,9 +437,6 @@ void app_main(void)
         int64_t now = esp_timer_get_time();
         if (gate.face_deadline && now >= gate.face_deadline) {
             forget_face(&gate);
-        }
-        if (gate.open_until && now >= gate.open_until) {
-            close_door(&gate);
         }
         if (gate.screen == ENROLL && now >= gate.enroll_deadline) {
             show_result(&gate, "ENROLL TIMEOUT");

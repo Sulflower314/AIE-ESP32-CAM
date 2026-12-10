@@ -1,28 +1,30 @@
 # AIE 智能视觉门禁
 
-这是「有 AI 有 E」精英挑战赛赛题 B 的门禁项目。经典 ESP32-CAM 采集彩色视频，Windows 电脑完成人脸识别。板端接收识别结果，更新 OLED 状态并控制舵机。控制台提供实时预览、人员管理和固件烧录。
+「有 AI 有 E」精英挑战赛赛题 B 项目。ESP32-CAM 把彩色视频传给 Windows 电脑，电脑用 YuNet 检测人脸、用 SFace 比对身份。开发板根据识别结果更新 OLED 并控制舵机。Windows 控制台提供实时画面、人员名单和固件烧录入口。
 
-**四档彩色最终版 v1.1.0** 的 Windows 发布包包含控制台、二至四档预编译固件、人脸模型、接线图和源码。[下载 ZIP](https://github.com/Sulflower314/AIE-ESP32-CAM/releases/download/level4-1.1.0/AIE-ESP32-CAM-Level4-v1.1.0.zip) · [发布说明](https://github.com/Sulflower314/AIE-ESP32-CAM/releases/tag/level4-1.1.0)
+**四档彩色固件 v1.1.2** 随仓库提供。单人刷脸时，只要授权人脸持续在镜头前，门就保持打开。离场后，电脑连续约半秒检测不到人脸才发出关门指令。升级旧版需要同时使用本仓库的电脑端程序和 v1.1.2 固件。
 
-## 档位功能
+## 选择档位
 
-| 档位 | 功能 | 操作说明 |
-| --- | --- | --- |
-| 二档 · 人脸检测 | 检测到人脸时开门，离场或通信超时后关门 | [二档](codex/level2-face-detection/README.md) |
-| 三档 · 身份门禁 | 电脑依据本机名单区分授权、禁行和未登记人员，仅对授权人员开门 | [三档](codex/level3-face-access/README.md) |
-| 四档 · 现场管理 | 沿用三档的电脑比对流程。用板上的 OLED 和按键登记、改权限或删除用户 | [四档](codex/level4-face-management/README.md) |
+| 档位 | 操作方式 |
+| --- | --- |
+| [二档 · 人脸检测](codex/level2-face-detection/README.md) | 检测到人脸就开门，离场后关门。 |
+| [三档 · 身份门禁](codex/level3-face-access/README.md) | 在 Windows 控制台登记人员和设置权限，仅对授权人员开门。 |
+| [四档 · 现场身份管理](codex/level4-face-management/README.md) | 用板上的 OLED 和三个按键登记、改权限或删除用户。板上最多保存 8 人，断电后保留名单。 |
 
-四档将人脸特征和通行权限写入板载 NVS，最多保存 8 人，断电后可恢复。电脑在首次连接、检测到板子重启或名单变更后读取名单，并用 YuNet 检测人脸、用 SFace 提取特征并比对身份。
+## 在 Windows 启动
 
-## 快速开始
+1. 下载仓库源码并解压，安装 Python 3.13，双击 [`codex/Start Console.bat`](codex/Start%20Console.bat)。首次启动需要联网安装依赖。
+2. 首次烧录或从旧版升级时，用 CH340 连接开发板，在 **固件烧录** 中选 **四档 · 彩色版 · v1.1.2**，按向导接线、写入并恢复运行接线。板子运行该版本时可直接连接。
+3. 让电脑和开发板接入同一网络。在 **设备连接** 输入 OLED 显示的 IP，点 **测试连接**。使用板载热点时，连接 `AIE-ESP32-CAM`（密码 `12345678`），板子 IP 为 `192.168.4.1`。
+4. 在 **实时运行** 选 **现场管理**，打开系统总开关。板上按中键进入菜单，选 `ENROLL`，再把新用户设为 `ACCESS ALLOWED`。登记完成后按中键返回刷脸首页。
 
-1. 在 Windows 解压发布包后双击 `Start Console.bat`。首次启动需要 Python 3.13 和网络，脚本会安装运行依赖。
-2. 使用 CH340 串口连接开发板，在 **固件烧录** 选择 **四档 · 彩色最终版 · v1.1.0**，按界面提示核对接线、写入并重新上电。板上已运行该版本时，可直接连接。
-3. 让电脑和开发板接入同一 2.4 GHz Wi-Fi，在 **设备连接** 输入 OLED 显示的 IP 并测试连接。使用板载热点时，电脑连接 `AIE-ESP32-CAM`，密码是 `12345678`，设备地址是 `192.168.4.1`。
-4. 在 **实时运行** 选择 **现场管理** 并开启系统总开关。用板上的按键进入 OLED 菜单管理人员，在控制台的 **人员管理** 查看同步后的名单。
+验收时，让授权人员单独入镜并停留超过 5 秒，确认门保持打开。人员走出画面后确认门关闭，再入镜应能重新开门。
 
 ## 硬件与源码
 
-预编译固件对应经典 ESP32-CAM（目标芯片 `esp32`）、GC2145 摄像头、SSD1306 OLED、舵机和三颗按键。舵机单独供电并与开发板共地。[四档接线图](codex/reference/level4-single-side-wiring.png)
+随附固件对应经典 ESP32-CAM（目标芯片 `esp32`）、GC2145 摄像头、SSD1306 OLED、舵机和三个按键。舵机需要单独供电，并与开发板共地。使用比赛资料里的 ESP32-S3 时，请按对应板型配置。[四档接线图](codex/reference/level4-single-side-wiring.png) · [接线与编译说明](codex/README.md) · [官方赛题](codex/reference/contest-brief.pdf)
 
-当前控制台、固件源码与编译说明位于 `codex/`。早期的摄像头、OLED 和舵机工程保存在三档标签中，四档按键诊断工程保存在定版提交中。[当前项目说明](codex/README.md) · [早期工程](https://github.com/Sulflower314/AIE-ESP32-CAM/tree/level3-1.0/ESP32-CAM-Codex) · [菜单诊断源码与镜像](https://github.com/Sulflower314/AIE-ESP32-CAM/tree/88b025c5fb003f469293e444889757a61f156a61/codex/level4-menu-test) · [官方赛题](codex/reference/contest-brief.pdf)
+- `codex/level2-face-detection`、`codex/level3-face-access`、`codex/level4-face-management` 保存各档电脑端程序和板端固件。
+- `codex/shared` 保存通用摄像头、OLED、舵机驱动和识别代码，`codex/tools` 保存 Windows 控制台和烧录工具。
+- [四档 v1.1.0 归档发布包](https://github.com/Sulflower314/AIE-ESP32-CAM/releases/tag/level4-1.1.0) 用于回退。[历史工程与诊断资料](codex/reference/README.md) 可查阅旧版接线和测试源码。

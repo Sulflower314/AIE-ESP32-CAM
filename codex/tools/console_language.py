@@ -85,6 +85,8 @@ EN = {
         "Final Level 4 release with RGB565 color video. Match faces on the PC and manage and save users with the board OLED menu.",
     "彩色版。管理结果页按中键恢复刷脸，按右键继续管理。":
         "Color release. From a management result, press the middle button to resume recognition or the right button to manage users.",
+    "彩色版。授权人脸持续在场时保持开门，确认离场后关门。":
+        "Color release. The door stays open while an authorized face is detected and closes when departure is confirmed.",
     "灰度实验版。使用黑白预览降低编码开销，在当前开发板上出现过无画面。日常使用请选当前彩色版。":
         "Experimental grayscale video reduces encoding work. This board has shown no video with this build. Choose the current color release for regular use.",
     "保留的三档原版固件，可用于回退。": "Archived original Level 3 firmware for rollback.",

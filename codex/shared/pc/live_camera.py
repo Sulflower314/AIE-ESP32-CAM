@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.client import HTTPException, parse_headers
+import re
 from threading import Event, Lock, Thread
 from time import monotonic
 from urllib.parse import urlsplit
@@ -18,6 +19,7 @@ RETRY_DELAY_SEC = 0.5
 MAX_FRAME_AGE_SEC = 1.0
 MAX_BOX_AGE_SEC = 0.35
 MAX_JPEG_BYTES = 128 * 1024
+BOARD_PART_HEADER = re.compile(rb"Content-Type: image/jpeg\r\nContent-Length: ([0-9]{1,6})\r\n\r\n")
 
 
 def board_stream(address):
@@ -56,6 +58,7 @@ def jpeg_parts(response, stopped):
     if response.headers.get_content_type() != "multipart/x-mixed-replace" or not boundary:
         raise ValueError("The board did not return an MJPEG stream.")
     delimiter = b"--" + boundary.encode("ascii")
+    peek = getattr(response, "peek", None)
     while not stopped.is_set():
         line = response.readline(1024)
         if not line or line.rstrip(b"\r\n") == delimiter + b"--":
@@ -63,8 +66,14 @@ def jpeg_parts(response, stopped):
         if line.rstrip(b"\r\n") != delimiter:
             continue
 
-        headers = parse_headers(response)
-        length = int(headers.get("Content-Length", "0"))
+        # The firmware sends both headers in one HTTP chunk. Split or custom headers
+        # still use the standard parser from the same stream position.
+        header = BOARD_PART_HEADER.match(peek(64)) if peek else None
+        if header is not None:
+            response.read(header.end())
+            length = int(header[1])
+        else:
+            length = int(parse_headers(response).get("Content-Length", "0"))
         if not 0 < length <= MAX_JPEG_BYTES:
             raise ValueError(f"Invalid JPEG length: {length}")
         data = response.read(length)
@@ -149,11 +158,12 @@ class InferenceScheduler:
     def __exit__(self, *_):
         self._executor.shutdown(cancel_futures=True)
 
-    def submit(self, frame, **options):
+    def submit(self, frame, **options) -> bool:
         if frame is None or self._pending is not None or frame.sequence == self._last_sequence:
-            return
+            return False
         self._last_sequence = frame.sequence
         self._pending = frame, self._executor.submit(self._analyze, frame.image, **options)
+        return True
 
     def poll(self, latest):
         if self._pending is None:

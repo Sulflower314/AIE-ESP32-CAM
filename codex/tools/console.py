@@ -457,7 +457,9 @@ class Console(QMainWindow):
                     self.records.takeItem(30)
                 self.empty_records.hide()
                 self.log(f"{name} {tr(outcome)}".strip())
-            self.last_event = event
+            # Awaiting board confirmation can interrupt a result while the same face stays in view.
+            if not (current and self.job.mode == 4 and state == "RECOGNIZING"):
+                self.last_event = event
         if current and self.settings.value("board/address", type=str) != self.job.address:
             self.settings.setValue("board/address", self.job.address)
         status(self.connection_state, "●  摄像头已连接" if current else "●  正在连接摄像头…",

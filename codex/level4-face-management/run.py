@@ -28,6 +28,7 @@ IDLE, RECOGNIZE, CAPTURE = range(3)
 QUERY_INTERVAL = 0.25
 LINK_TIMEOUT = 1.25
 INFERENCE_INTERVAL = 0.15
+DEPARTURE_CONFIRM_SECONDS = 0.5
 WINDOW = "AIE Level 4 - Face Access"
 
 
@@ -71,6 +72,10 @@ class BoardLink:
 
     def report(self, tag, state, payload=b""):
         self.send(HEADER.pack(tag, state.epoch) + payload)
+        # Poll on the next preview cycle after a decision or registry change.
+        # Presence heartbeats do not change the displayed result.
+        if tag in (b"L4R2", b"L4N2", b"L4E2", b"L4D2"):
+            self.next_query = 0.0
 
 
 class RecognitionReports:
@@ -78,6 +83,7 @@ class RecognitionReports:
         self.user_id = None
         self.last_check = self.last_report = float("-inf")
         self.result_started = self.clear_started = None
+        self.absent_since = None
 
     def no_face(self, now, state, *, force_clear=False):
         if self.clear_started is None and (self.user_id is not None or state.face_status or force_clear):
@@ -85,6 +91,13 @@ class RecognitionReports:
             self.last_report = float("-inf")
         self.user_id = self.result_started = None
         self.last_check = float("-inf")
+        self.absent_since = None
+
+    def empty_frame(self, now, state, frame_time):
+        if self.absent_since is None:
+            self.absent_since = frame_time
+        elif frame_time - self.absent_since >= DEPARTURE_CONFIRM_SECONDS:
+            self.no_face(now, state)
 
     def observe_board(self, link, state):
         if self.clear_started is not None and link.last_reply > self.clear_started and state.face_status == 0:
@@ -103,6 +116,7 @@ class RecognitionReports:
         return state.face_status in (2, 3) and state.user_id == self.user_id
 
     def single_face(self, now, link, state, feature, templates):
+        self.absent_since = None
         # Wait for the board to forget the previous visitor before reporting a new one.
         if self.clear_started is not None:
             return
@@ -152,42 +166,60 @@ def preview_state(state, ready, guidance):
     return outcome, name, None
 
 
-def show_preview(snapshot, state, frame, face, *, name="", guide=None, count=0):
-    preview_frame = snapshot.fresh_frame
-    image = preview_frame.image if preview_frame else None
-    if image is None:
-        canvas = np.zeros((480, 640, 3), dtype=np.uint8)
-    else:
-        height, width = image.shape[:2]
-        canvas = cv2.resize(image, (640, 480))
-        if guide:
-            left, top, right, bottom = guide
-            cv2.rectangle(canvas, (int(640 * left), int(480 * top)),
-                          (int(640 * right), int(480 * bottom)), (170, 210, 60), 2)
-        if (face is not None and frame is not None and frame.connection == preview_frame.connection
-                and 0 <= preview_frame.received_at - frame.received_at <= MAX_BOX_AGE_SEC):
-            x, y, w, h = face[:4]
-            cv2.rectangle(canvas, (int(x * 640 / width), int(y * 480 / height)),
-                          (int((x + w) * 640 / width), int((y + h) * 480 / height)), (60, 220, 150), 2)
+class StandalonePreview:
+    def __init__(self):
+        self.last_key = None
 
-    title = "ENROLLMENT" if guide else f"{name} {state}".strip()
-    detail = snapshot.status or (f"{count}/{enroll.SAMPLES}  {state}" if guide else "ESC TO EXIT")
-    cv2.rectangle(canvas, (0, 0), (640, 35), (20, 20, 20), -1)
-    cv2.rectangle(canvas, (0, 445), (640, 480), (20, 20, 20), -1)
-    cv2.putText(canvas, title, (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
-    cv2.putText(canvas, detail, (12, 469), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
-    cv2.imshow(WINDOW, canvas)
-    if cv2.waitKey(10) & 0xFF == 27:
-        return False
-    try:
-        return cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1
-    except cv2.error:
-        return False
+    def __call__(self, snapshot, state, frame, face, *, name="", guide=None, count=0):
+        preview = snapshot.fresh_frame
+        frame_key = (preview.connection, preview.sequence) if preview else None
+        box = None
+        if (preview and face is not None and frame is not None and frame.connection == preview.connection
+                and 0 <= preview.received_at - frame.received_at <= MAX_BOX_AGE_SEC
+                and monotonic() - frame.received_at <= MAX_BOX_AGE_SEC):
+            box = tuple(face[:4])
+        title = "ENROLLMENT" if guide else f"{name} {state}".strip()
+        detail = snapshot.status or (f"{count}/{enroll.SAMPLES}  {state}" if guide else "ESC TO EXIT")
+        key = frame_key, box, guide, title, detail
+        if key != self.last_key:
+            self.draw(preview, box, guide, title, detail)
+            self.last_key = key
+
+        if cv2.waitKey(10) & 0xFF == 27:
+            return False
+        try:
+            return cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1
+        except cv2.error:
+            return False
+
+    @staticmethod
+    def draw(preview, box, guide, title, detail):
+        if preview is None:
+            canvas = np.zeros((480, 640, 3), dtype=np.uint8)
+        else:
+            height, width = preview.image.shape[:2]
+            canvas = cv2.resize(preview.image, (640, 480))
+            if guide:
+                left, top, right, bottom = guide
+                cv2.rectangle(canvas, (int(640 * left), int(480 * top)),
+                              (int(640 * right), int(480 * bottom)), (170, 210, 60), 2)
+            if box is not None:
+                x, y, w, h = box
+                cv2.rectangle(canvas, (int(x * 640 / width), int(y * 480 / height)),
+                              (int((x + w) * 640 / width), int((y + h) * 480 / height)), (60, 220, 150), 2)
+
+        cv2.rectangle(canvas, (0, 0), (640, 35), (20, 20, 20), -1)
+        cv2.rectangle(canvas, (0, 445), (640, 480), (20, 20, 20), -1)
+        cv2.putText(canvas, title, (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
+        cv2.putText(canvas, detail, (12, 469), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+        cv2.imshow(WINDOW, canvas)
 
 
 def run(host, url, preview, on_registry=None):
     detector = make_detector(score_threshold=0.5)
     recognizer = make_recognizer()
+    # Initialize SFace's inference buffers before a visitor enters the frame.
+    recognizer.feature(np.zeros((112, 112, 3), dtype=np.uint8))
     capture = enroll.EnrollmentCapture()
 
     def analyze(image, session, sample_due):
@@ -256,7 +288,10 @@ def run(host, url, preview, on_registry=None):
                             elif not guidance:
                                 guidance = "CAPTURING - HOLD STILL" if capture.remaining == 0 else "HOLD STILL"
                         elif face is None:
-                            reports.no_face(now, state)
+                            if guidance == "ONE FACE AT A TIME":
+                                reports.no_face(now, state)
+                            else:
+                                reports.empty_frame(now, state, frame.received_at)
                         else:
                             reports.single_face(now, link, state, feature, templates)
 
@@ -272,8 +307,8 @@ def run(host, url, preview, on_registry=None):
                     elif session is not None and fresh and fresh.received_at >= session_started and now >= next_inference:
                         sample_due = (now - reports.last_check >= level3.RECHECK_SECONDS if state.mode == RECOGNIZE
                                       else capture.can_sample(fresh.received_at))
-                        inference.submit(fresh, session=session, sample_due=sample_due)
-                        next_inference = now + INFERENCE_INTERVAL
+                        if inference.submit(fresh, session=session, sample_due=sample_due):
+                            next_inference = now + INFERENCE_INTERVAL
 
                     hint = guidance
                     if state and state.mode == RECOGNIZE and face is not None and not reports.confirmed(link, state):
@@ -298,7 +333,7 @@ def main():
         host, url = board_stream(str(address))
         cv2.namedWindow(WINDOW, cv2.WINDOW_AUTOSIZE)
         try:
-            run(host, url, show_preview)
+            run(host, url, StandalonePreview())
         finally:
             cv2.destroyAllWindows()
     except (OSError, ValueError, cv2.error) as error:
